@@ -113,7 +113,8 @@ export const CONFIG = {
   BUTTONS: {
     SLIDE_DOWN: 3,    // "Y" per spec
     SLIDE_UP: 2,      // "X" per spec
-    START_TIMER: 1,   // A
+    START_TIMER: 1,   // A (Switch: right button). Xbox/Logitech pads use START_TIMER_XBOX.
+    START_TIMER_XBOX: 0, // A on Xbox / Logitech (bottom button)
     REVERSE_MOD: 4,   // L  (hold with ZR to spit pieces out)
     LAUNCH: 5,        // R
     SLOW: 6,          // ZL
@@ -156,6 +157,21 @@ const clamp1 = (v) => Math.max(-1, Math.min(1, v));
 //  • 'generic'    — any other unrecognised gamepad (best guess).
 // -----------------------------------------------------------------------------
 const SWITCH_STYLE = /pro controller|switch|057e|0e6f|0f0d|20d6|hori|pdp|powera/i;
+// Xbox-layout pads (A bottom, B right, X left, Y top): official Xbox controllers,
+// Logitech F310 / F510 / F710 and other XInput pads. Checked BEFORE SWITCH_STYLE,
+// because PDP / PowerA / HORI make Xbox controllers too.
+const XBOX_STYLE = /xbox|x-box|xinput|microsoft|045e|logitech|046d|f310|f510|f710|dual action|rumblepad/i;
+const LOGITECH = /logitech|046d|dual action|rumblepad/i;
+// Logitech in DirectInput ("D") mode when the browser has no mapping for it:
+// raw buttons are X A B Y LB RB LT RT Back Start LS RS. standard index → raw index:
+const LOGITECH_RAW_BUTTONS = [1, 2, 0, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+
+/** 'xbox' | 'switch' | 'other' — decides which letters the legend shows and which button starts. */
+export function padFamily(id = '') {
+  if (XBOX_STYLE.test(id)) return 'xbox';
+  if (SWITCH_STYLE.test(id)) return 'switch';
+  return 'other';
+}
 
 /** Raw HID hat switch → D-pad. Neutral reads outside -1…1. */
 function decodeHat(v) {
@@ -166,8 +182,10 @@ function decodeHat(v) {
 
 /** Work out where the sticks, buttons and D-pad live on this controller. */
 function describePad(pad, hatMemory) {
+  const family = padFamily(pad.id);
   if (pad.mapping === 'standard') {
-    return { layout: 'standard', label: 'standard mapping', lx: 0, ly: 1, rx: 2, ry: 3, hat: -1 };
+    const label = family === 'xbox' ? 'Xbox layout' : family === 'switch' ? 'Switch layout' : 'standard mapping';
+    return { layout: 'standard', family, label, lx: 0, ly: 1, rx: 2, ry: 3, hat: -1 };
   }
   // The hat rests outside -1…1 (≈1.29); remember its index once seen at rest.
   let hat = hatMemory.get(pad.index);
@@ -175,21 +193,27 @@ function describePad(pad, hatMemory) {
     hat = pad.axes.findIndex((v) => Math.abs(v - 9 / 7) < 0.03 || Math.abs(v - 8 / 7) < 0.03);
     if (hat >= 0) hatMemory.set(pad.index, hat);
   }
-  const switchStyle = SWITCH_STYLE.test(pad.id);
+  const switchStyle = family === 'switch';
+  const logitechRaw = family === 'xbox' && LOGITECH.test(pad.id) && pad.buttons.length >= 10;
   let lx = 0, ly = 1, rx = 2, ry = 3;
   if (pad.axes.length >= 10) {
     // macOS Chrome/Electron: axis index = HID usage (X=0 Y=1 Z=2 Rx=3 Ry=4 Rz=5 … Hat=9)
     const live = (i) => pad.axes[i] !== undefined;
-    if (switchStyle || (live(3) && live(4))) { rx = 3; ry = 4; } // Switch-style: right stick = Rx/Ry
+    if (logitechRaw) { rx = 2; ry = 5; }                         // Logitech D-mode: right stick = Z/Rz
+    else if (switchStyle || (live(3) && live(4))) { rx = 3; ry = 4; } // Switch-style: right stick = Rx/Ry
     else { rx = 2; ry = 5; }                                     // many generic pads: Z/Rz
   } else {
     // compact layout: sticks are the non-hat axes, in order
     const sticks = pad.axes.map((_, i) => i).filter((i) => i !== hat);
     [lx, ly, rx, ry] = [sticks[0] ?? 0, sticks[1] ?? 1, sticks[2] ?? 2, sticks[3] ?? 3];
   }
+  if (logitechRaw) {
+    return { layout: 'logitech-raw', family, label: 'Logitech layout (raw)', lx, ly, rx, ry, hat, buttonMap: LOGITECH_RAW_BUTTONS };
+  }
   return {
     layout: switchStyle ? 'switch-raw' : 'generic',
-    label: switchStyle ? 'Switch layout (raw)' : 'generic layout',
+    family,
+    label: switchStyle ? 'Switch layout (raw)' : family === 'xbox' ? 'Xbox layout (raw)' : 'generic layout',
     lx, ly, rx, ry, hat,
   };
 }
@@ -286,8 +310,11 @@ export class DriverInput {
     const pad = this.getGamepad();
     const L = pad ? describePad(pad, this.hatMemory) : null;
     const B = CONFIG.BUTTONS;
-    const btn = (i) => !!pad && isPressed(pad.buttons[i]);
-    const edge = (i) => btn(i) && !this.prev.buttons[i];
+    // Logical (standard) index → this pad's physical button.
+    const phys = (i) => (L?.buttonMap ? L.buttonMap[i] ?? -1 : i);
+    const btn = (i) => !!pad && isPressed(pad.buttons[phys(i)]);
+    const edge = (i) => btn(i) && !this.prev.buttons[phys(i)];
+    const startBtn = L?.family === 'xbox' ? B.START_TIMER_XBOX : B.START_TIMER;
     const key = (c) => this.keys.has(c);
     const tap = (c) => this.keyPresses.has(c);
 
@@ -319,6 +346,8 @@ export class DriverInput {
       connected: !!pad,
       name: pad ? pad.id : '',
       isSwitchPro: !!pad && SWITCH_STYLE.test(pad.id),
+      family: L ? L.family : 'none',
+      recognised: !!pad && L.family !== 'other',
       mapping: pad ? pad.mapping : '',
       layoutLabel: L ? L.label : '',
       padCount: this.listPads().length,
@@ -335,7 +364,7 @@ export class DriverInput {
       // one-shot (edge-triggered) actions
       launch: edge(B.LAUNCH) || tap('KeyF'),
       launchHeld: btn(B.LAUNCH) || key('KeyF'),
-      start: edge(B.START_TIMER) || tap('Enter'),
+      start: edge(startBtn) || tap('Enter'),
       toggleDrive: edge(B.TOGGLE_DRIVE) || tap('KeyG'),
       resetPose: edge(B.RESET_POSE) || tap('Digit0') || tap('Home'),
       powerUp: dEdge('right') || tap('Equal'),

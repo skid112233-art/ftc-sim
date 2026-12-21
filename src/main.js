@@ -1018,6 +1018,19 @@ document.querySelectorAll('[data-ref]').forEach((btn) => {
 hud.modeBtn.addEventListener('click', () => { game.toggleMode(); hud.modeBtn.blur(); });
 
 let hudTimer = 0;
+// Button names in the legend follow the controller in use (Switch vs Xbox / Logitech).
+const PAD_LABELS = {
+  switch: { title: 'Switch Pro', ZL: 'ZL', ZR: 'ZR', L: 'L', R: 'R', Y: 'Y', X: 'X', A: 'A', minus: 'Minus (−)', plus: 'Plus (+)' },
+  xbox:   { title: 'Xbox / Logitech', ZL: 'LT', ZR: 'RT', L: 'LB', R: 'RB', Y: 'X', X: 'Y', A: 'A', minus: 'View / Back', plus: 'Menu / Start' },
+};
+let shownPadFamily = 'switch';
+function updatePadLegend(family) {
+  const f = family === 'xbox' ? 'xbox' : 'switch';
+  if (f === shownPadFamily) return;
+  shownPadFamily = f;
+  for (const el of document.querySelectorAll('[data-pad]')) el.textContent = PAD_LABELS[f][el.dataset.pad] ?? el.textContent;
+}
+
 function updateHud(dt, inp) {
   const cardsText = refCardsText();
   if (refUi.cards.textContent !== cardsText) refUi.cards.textContent = cardsText;
@@ -1040,9 +1053,10 @@ function updateHud(dt, inp) {
   hud.clockSub.textContent = c.sub;
   hud.center.className = `center ${c.cls}`;
 
+  updatePadLegend(inp.family);
   const padName = inp.name.replace(/\s*\(.*$/, '').slice(0, 26) || 'Gamepad';
   hud.pad.innerHTML = inp.connected
-    ? `<span class="${inp.isSwitchPro ? 'ok' : 'warn'}">● ${padName}</span> <span class="dim">· ${inp.layoutLabel}${inp.padCount > 1 ? ` · ${inp.padCount} seen` : ''} · K = test</span>`
+    ? `<span class="${inp.recognised ? 'ok' : 'warn'}">● ${padName}</span> <span class="dim">· ${inp.layoutLabel}${inp.padCount > 1 ? ` · ${inp.padCount} seen` : ''} · K = test</span>`
     : '<span class="bad">○ No controller — press any button on it</span> <span class="dim">· K = test</span>';
   if (!hud.padDebug.hidden) hud.padDebug.textContent = input.debugText();
   hud.drive.textContent = robot.fieldCentric ? 'FIELD-CENTRIC' : 'ROBOT-CENTRIC';

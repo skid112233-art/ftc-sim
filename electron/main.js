@@ -149,10 +149,11 @@ async function createWindow() {
   const PAD_VENDORS = [0x057e, 0x0e6f, 0x0f0d, 0x20d6]; // Nintendo, PDP, HORI, PowerA
   const ses = win.webContents.session;
   ses.setPermissionCheckHandler(() => true);
-  ses.setDevicePermissionHandler((d) => d.deviceType === 'hid' && PAD_VENDORS.includes(d.device?.vendorId));
+  const notXbox = (name) => !/xbox|xinput/i.test(name || ''); // PDP/HORI/PowerA Xbox pads use the normal gamepad path
+  ses.setDevicePermissionHandler((d) => d.deviceType === 'hid' && PAD_VENDORS.includes(d.device?.vendorId) && notXbox(d.device?.name));
   ses.on('select-hid-device', (event, details, callback) => {
     event.preventDefault();
-    callback(details.deviceList.find((d) => PAD_VENDORS.includes(d.vendorId))?.deviceId);
+    callback(details.deviceList.find((d) => PAD_VENDORS.includes(d.vendorId) && notXbox(d.name))?.deviceId);
   });
 
   // Controller diagnostics: the page prints "[pad] …" lines; keep them in a log file.

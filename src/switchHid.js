@@ -18,8 +18,10 @@ const NEUTRAL_RUMBLE = [0x00, 0x01, 0x40, 0x40, 0x00, 0x01, 0x40, 0x40];
 const STALE_MS = 500;       // no full report for this long → not live
 const START_SPAN = 1250;    // assumed stick travel (12-bit units) until a bigger one is seen
 
+// PDP / HORI / PowerA also make Xbox controllers: leave those to the normal gamepad layer.
 const isSwitchStyle = (d) =>
-  VENDORS.includes(d.vendorId) && d.collections.some((c) => c.usagePage === 1 && c.usage === 5);
+  VENDORS.includes(d.vendorId) && !/xbox|xinput/i.test(d.productName || '') &&
+  d.collections.some((c) => c.usagePage === 1 && c.usage === 5);
 
 export class SwitchHid {
   constructor() {

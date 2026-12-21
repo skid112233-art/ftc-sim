@@ -1,7 +1,7 @@
 # FTC BIOBUZZ Sim
 
 A 3D driver-practice simulator for the **FIRST Tech Challenge 2026–2027 season, BIOBUZZ**.
-Drive a mecanum robot with a Switch Pro controller (or any gamepad, or the keyboard) in a full
+Drive a mecanum robot with an Xbox, Logitech or Switch Pro controller (or any gamepad, or the keyboard) in a full
 2v2 match against CPU robots, with a CPU referee calling fouls.
 
 ![Gameplay](docs/screenshot.png)
@@ -56,16 +56,30 @@ standard gamepad support.
 Press **A** (or **Enter**) to start a match: 0:30 AUTO, a short transition, then 2:00 TELEOP.
 The left panel lists every button. The basics:
 
-| Switch Pro | Keyboard | Action |
+| Switch Pro | Xbox / Logitech | Keyboard | Action |
+|---|---|---|---|
+| Left stick | Left stick | W A S D | Drive / strafe |
+| Right stick | Right stick | Q / E | Turn |
+| ZR (hold) | RT (hold) | Space | Intake (at a FLOWER base: depollinate) |
+| R (hold) | RB (hold) | F | Launch. Hold to keep firing |
+| ZL (hold) | LT (hold) | Shift | Slow mode |
+| L + ZR | LB + RT | B | Spit pieces back out |
+| Y / X | X / Y | ↑ / ↓ | Raise / lower slide |
+| Minus | View / Back | G | Robot-centric ↔ field-centric drive |
+| Plus | Menu / Start | 0 | Reset robot pose |
+| A | A | Enter | Start / reset the match |
+
+The on-screen legend switches its button names to match the controller you're using.
+
+### Supported controllers
+
+| Controller | How to connect | Notes |
 |---|---|---|
-| Left stick | W A S D | Drive / strafe |
-| Right stick | Q / E | Turn |
-| ZR (hold) | Space | Intake (at a FLOWER base: depollinate) |
-| R (hold) | F | Launch. Hold to keep firing |
-| ZL (hold) | Shift | Slow mode |
-| L + ZR | B | Spit pieces back out |
-| Minus | G | Robot-centric ↔ field-centric drive |
-| A | Enter | Start / reset the match |
+| Xbox Wireless (Series X\|S, Xbox One) | Bluetooth or USB-C | Official Microsoft controllers |
+| Xbox 360 wired | USB | Windows and Linux. macOS has no Xbox 360 driver |
+| Logitech F310 / F510 / F710 | USB (F710: USB receiver) | Set the switch on the back to **X**. If a Mac doesn't see it, use **D**. In D mode, make sure the **Mode** light is off, or the left stick and D-pad swap |
+| Nintendo Switch Pro + licensed (PDP, HORI, PowerA) | Bluetooth or USB | Licensed pads are switched to full mode automatically |
+| Anything else | | Generic mapping. Press **K** to see what the sim reads |
 
 Keyboard extras: **C** camera · **V** swap viewing side · **M** match/practice mode ·
 **P** human player feed · **L** lineup · **O** CPU robots on/off · **K** controller test.
