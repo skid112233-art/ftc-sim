@@ -405,8 +405,13 @@ function buildMechanisms() {
   const TIP = new THREE.Vector3(0.31, 0.0, 0);
   const state = { pitch: CONFIG.LAUNCH_PITCH_DEG * DEG, kick: 0 };
 
+  // Stand-in parts. Hidden once the robot CAD loads (it has its own intake, slide and
+  // shooter); the groups stay, so the launch point and aim are unchanged.
+  const standIns = [intake, ...stages, plate, body, flySpin, hopper];
+
   return {
     root, rollerSpin, carriage, wrist, slots,
+    showStandIns(on) { for (const m of standIns) m.visible = on; },
     update(dt, { slideH, pitchTarget, intakeDir, flywheel }) {
       stages.forEach((s, k) => (s.position.y = 0.04 + (k * slideH) / 2));
       carriage.position.y = 0.32 + slideH;
@@ -581,6 +586,7 @@ async function loadRobot() {
     chassisPivot.add(chassisModel);
     applyChassisTransform();
     robotGroup.remove(fallbackRobot);
+    mech.showStandIns(false); // the CAD already includes the intake, slide and shooter
     setLoad('robot', `Robot: <b>${file}</b> ✓ <span class="dim">(press T to rotate if the front is wrong)</span>`, true);
     await loadDepollinator(); // only with the real chassis (its coordinates match chassis.glb)
   } catch {
