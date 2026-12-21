@@ -214,6 +214,8 @@ function robotTouchesCircle(r, cx, cz, radius) {
   return Math.hypot(lx - qx, lz - qz) < radius;
 }
 
+const PRELOAD_MAX = 4; // spare preload pieces per robot slot (CONFIG.PRELOAD_POLLEN can't go above this)
+
 // Official starting locations (from the field CAD). BLUE half listed; RED is the
 // 180° rotation with Nectar color swapped.
 function buildSpawnTable() {
@@ -229,6 +231,9 @@ function buildSpawnTable() {
   for (const [x, z] of [[1.869, 0], [1.869, 0.092], [1.869, -0.092], [1.948, 0.046], [1.948, -0.046]]) {
     blue.push({ type: 'NECTAR', color: 'BLUE', where: 'tray', x, y: 0.034, z });
   }
+  // Robot preloads: extra POLLEN each robot starts the match holding (up to 2 robots per
+  // alliance). Unused ones wait hidden off the field.
+  for (let i = 0; i < 2 * PRELOAD_MAX; i++) blue.push({ type: 'POLLEN', color: 'YELLOW', where: 'preload', x: 0, y: -5, z: 0 });
   // 3 Nectar preloaded in the BLUE HIVE (resting cell)
   for (const x of [0.35, 0.442, 0.534]) blue.push({ type: 'NECTAR', color: 'BLUE', where: 'hive', x, y: 1.268, z: -0.241 });
 
@@ -398,6 +403,10 @@ export class BioBuzzGame {
       } else if (h.where === 'hive') {
         p.state = 'hive';
         this.hives[h.alliance].cells[0].pieces.push(p); // the high basket at rest
+      } else if (h.where === 'preload') {
+        p.state = 'unused';           // handed out below
+        p.mesh.visible = false;
+        p.pos.set(h.x, h.y, h.z);
       } else if (h.where === 'tray') {
         p.state = 'staged';
         p.pos.set(h.x, h.y, h.z);
@@ -406,8 +415,26 @@ export class BioBuzzGame {
         p.pos.set(h.x, p.radius, h.z);
       }
     }
+    this._handOutPreloads();
     this.flowers.forEach((f) => this._updateFlower(f, 0, true));
     Object.values(this.hives).forEach((h) => this._layoutHive(h, 1));
+  }
+
+  /** Every robot on the field starts holding CONFIG.PRELOAD_POLLEN of its alliance's preload POLLEN. */
+  _handOutPreloads() {
+    const n = Math.max(0, Math.min(PRELOAD_MAX, CONFIG.PRELOAD_POLLEN | 0));
+    for (const alliance of ['RED', 'BLUE']) {
+      const spare = this.pieces.filter((p) => p.home.where === 'preload' && p.alliance === alliance);
+      const robots = this.robots.filter((r) => r.alliance === alliance);
+      for (const r of robots) {
+        for (let i = 0; i < n && spare.length; i++) {
+          const p = spare.shift();
+          p.state = 'held';
+          p.mesh.visible = true;
+          r.hopper.push(p);
+        }
+      }
+    }
   }
 
   _nearestFlower(x, z) {
@@ -433,6 +460,7 @@ export class BioBuzzGame {
   toggleMode() { this.setMode(this.mode === 'MATCH' ? 'PRACTICE' : 'MATCH'); }
 
   _fullReset() {
+    this.resetCount = (this.resetCount || 0) + 1; // lets robots tell one match/field reset from the next
     this._resetScores();
     this.resetField();
     this.phase = this.mode === 'MATCH' ? 'IDLE' : 'PRACTICE';

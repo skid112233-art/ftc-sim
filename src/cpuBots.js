@@ -483,6 +483,13 @@ export class CpuRobot {
   _thinkDefense() {
     const g = this.game;
     const target = this._defenseTarget();
+    // AUTO: fire the preload first (like a real starter bot), then go wait.
+    const gaveUp = this._preloadGaveUp === g.resetCount; // only for this match: a reset clears it
+    if (g.phase === 'AUTO' && this.robot.hopper.length > 0 && !gaveUp) {
+      if (this.task.type !== 'score') this._setTask({ type: 'score', spot: this._chooseScoreSpot() });
+      if (this.clock - this.task.started < 14) return;
+      this._preloadGaveUp = g.resetCount; // couldn't get a shot off in time: give up and wait
+    }
     if (g.phase === 'AUTO' || !target) {
       if (this.task.type !== 'wait') {
         // open floor on our own half, clear of both LOADING ZONEs and the corner Pollen

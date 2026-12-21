@@ -96,6 +96,7 @@ export const CONFIG = {
   SLIDE_MAX_HEIGHT: 0.73,        // meters of linear-slide travel (29 in limit)
   SLIDE_SPEED: 0.9,              // m/s at full speed
   SLIDE_SMOOTHING: 0.08,         // seconds
+  PRELOAD_POLLEN: 3,             // POLLEN each robot starts the match holding (0 = no preloads, max 4)
   POSSESSION_LIMIT: 4,           // G407: more than this many held = MINOR foul
   HOPPER_PHYSICAL_MAX: 5,        // the hopper can physically jam one extra piece (so G407 can happen)
   LAUNCH_SPEED: 5.0,             // m/s default launcher power (D-pad ←/→ adjusts)
