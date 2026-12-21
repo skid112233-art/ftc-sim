@@ -12,7 +12,7 @@ Get the latest version from the **[Releases page](https://github.com/skid112233-
 
 | Your computer | Download |
 |---|---|
-| Mac with Apple Silicon (M1/M2/M3/M4) | [FTC-BIOBUZZ-Sim-mac-apple-silicon.zip](https://github.com/skid112233-art/ftc-sim/releases/latest/download/FTC-BIOBUZZ-Sim-mac-apple-silicon.zip) |
+| Mac with Apple Silicon (M1/M2/M3/M4/M5) | [FTC-BIOBUZZ-Sim-mac-apple-silicon.zip](https://github.com/skid112233-art/ftc-sim/releases/latest/download/FTC-BIOBUZZ-Sim-mac-apple-silicon.zip) |
 | Mac with Intel | [FTC-BIOBUZZ-Sim-mac-intel.zip](https://github.com/skid112233-art/ftc-sim/releases/latest/download/FTC-BIOBUZZ-Sim-mac-intel.zip) |
 | Windows 10/11 (64-bit) | [FTC-BIOBUZZ-Sim-windows-x64.zip](https://github.com/skid112233-art/ftc-sim/releases/latest/download/FTC-BIOBUZZ-Sim-windows-x64.zip) |
 | Linux (64-bit) | [FTC-BIOBUZZ-Sim-linux-x64.tar.gz](https://github.com/skid112233-art/ftc-sim/releases/latest/download/FTC-BIOBUZZ-Sim-linux-x64.tar.gz) |
