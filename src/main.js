@@ -417,7 +417,10 @@ function buildMechanisms() {
       carriage.position.y = 0.32 + slideH;
       state.pitch += (pitchTarget - state.pitch) * smoothFactor(dt, 0.07);
       state.kick = Math.max(0, state.kick - dt * 6);
-      wrist.rotation.z = state.pitch + state.kick * 0.25;
+      // Recoil is visual only (the launcher body slides back). It must NOT tilt the wrist:
+      // holding R fires every 0.1 s, and a tilted wrist sent shots 2-4 high.
+      wrist.rotation.z = state.pitch;
+      body.position.x = 0.15 - state.kick * 0.02;
       rollerSpin.rotation.z -= intakeDir * 30 * dt;
       flySpin.rotation.z -= flywheel * dt;
     },
