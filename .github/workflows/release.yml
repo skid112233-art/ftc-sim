@@ -73,7 +73,7 @@ jobs:
             ## Download
             | Your computer | File |
             |---|---|
-            | Mac with Apple Silicon (M1/M2/M3/M4) | **FTC-BIOBUZZ-Sim-mac-apple-silicon.zip** |
+            | Mac with Apple Silicon (M1/M2/M3/M4/M5) | **FTC-BIOBUZZ-Sim-mac-apple-silicon.zip** |
             | Mac with Intel | **FTC-BIOBUZZ-Sim-mac-intel.zip** |
             | Windows 10/11 | **FTC-BIOBUZZ-Sim-windows-x64.zip** |
             | Linux (x64) | **FTC-BIOBUZZ-Sim-linux-x64.tar.gz** |
