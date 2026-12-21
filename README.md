@@ -55,6 +55,7 @@ standard gamepad support.
 
 Press **A** (or **Enter**) to start a match: 0:30 AUTO, a short transition, then 2:00 TELEOP.
 Every robot starts the match preloaded with 4 POLLEN (the max) (`PRELOAD_POLLEN` in `src/controls.js`, 0 to turn off).
+The HIVE is open underneath between its two short ends, so you can drive straight under it to the other side (CPU robots still go around).
 The left panel lists every button. The basics:
 
 | Switch Pro | Xbox / Logitech | Keyboard | Action |

@@ -7,7 +7,7 @@
 //  its transform afterwards.
 // =============================================================================
 import { CONFIG } from './controls.js';
-import { FIELD } from './gameRules.js';
+import { FIELD, FRAME_ENDS } from './gameRules.js';
 
 const H = CONFIG.ROBOT_HALF_SIZE;
 
@@ -58,10 +58,11 @@ export function pushOutOfCircle(b, cx, cz, radius) {
   return true;
 }
 
-/** All static field obstacles: walls, the HIVE frame and the four FLOWERs. */
+/** All static field obstacles: walls, the HIVE frame's two ends and the four FLOWERs.
+ *  (The middle of the HIVE is open underneath: robots can drive through it.) */
 export function collideWithField(b) {
   keepInField(b);
-  pushOutOfBox(b, FIELD.FRAME);
+  for (const end of FRAME_ENDS) pushOutOfBox(b, end);
   for (const f of FIELD.FLOWERS) pushOutOfCircle(b, f.x, f.z, FIELD.FLOWER_RADIUS);
 }
 

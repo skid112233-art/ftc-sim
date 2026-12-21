@@ -53,6 +53,11 @@ export const FIELD = {
   WALL_HEIGHT: 0.31,
   // Central HIVE frame (solid for robots & pieces up to its top)
   FRAME: { minX: -0.628, maxX: 0.628, minZ: -0.495, maxZ: 0.495, minY: 0, maxY: 1.125 },
+  // The frame is open underneath: bars and corner braces only on its two short ends
+  // (|x| > TUNNEL_HALF_X). Robots drive through the middle (≥ 0.45 m headroom, measured
+  // from the field CAD); balls roll through it too, below the deck.
+  TUNNEL_HALF_X: 0.48,
+  TUNNEL_TOP: 0.52,
   // HIVEs sit on the frame: BLUE on +X half, RED on -X half (outline used by the fallback field)
   HIVE_BOX_X: [0.055, 0.593],
   HIVE_BOX_Z: [-0.51, 0.51],
@@ -109,6 +114,14 @@ export const HIVE = {
 };
 const B_ANGLE = -HIVE.TIP_ANGLE; // basket 1 = mirror of basket 0, rotated +60°
 // precompute edges with outward normals
+// HIVE frame pieces that are solid: the two short ends (full height) and the deck
+// above the tunnel. (FIELD.FRAME stays the overall outline.)
+export const FRAME_ENDS = [
+  { ...FIELD.FRAME, maxX: -FIELD.TUNNEL_HALF_X },
+  { ...FIELD.FRAME, minX: FIELD.TUNNEL_HALF_X },
+];
+const FRAME_DECK = { ...FIELD.FRAME, minY: FIELD.TUNNEL_TOP };
+
 const HIVE_EDGES = (() => {
   const P = HIVE.POLY;
   const cz = P.reduce((a, p) => a + p[0], 0) / P.length, cy = P.reduce((a, p) => a + p[1], 0) / P.length;
@@ -928,7 +941,7 @@ export class BioBuzzGame {
     const m = 0.025;
     for (const [cx, cz] of robotCorners(a)) {
       if (Math.abs(cx) > FIELD.HALF - m || Math.abs(cz) > FIELD.HALF - m) return true;
-      if (cx > FIELD.FRAME.minX - m && cx < FIELD.FRAME.maxX + m && cz > FIELD.FRAME.minZ - m && cz < FIELD.FRAME.maxZ + m) return true;
+      for (const e of FRAME_ENDS) if (cx > e.minX - m && cx < e.maxX + m && cz > e.minZ - m && cz < e.maxZ + m) return true;
     }
     const reach = Math.hypot(a.halfX, a.halfZ);
     for (const f of FIELD.FLOWERS) {
@@ -1037,17 +1050,19 @@ export class BioBuzzGame {
       { d: b.maxZ + r - q.z, ax: 'z', s: 1 },
       { d: b.maxY + r - q.y, ax: 'y', s: 1 },
     ];
+    if (b.minY > 0) opts.push({ d: q.y + r - b.minY, ax: 'y', s: -1 }); // underside (the deck over the tunnel)
     let m = opts[0];
     for (const o of opts) if (o.d < m.d) m = o;
     q[m.ax] += m.s * m.d;
     if (p.vel[m.ax] * m.s < 0) {
       p.vel[m.ax] = m.ax === 'y' && Math.abs(p.vel.y) < 0.4 ? 0 : -p.vel[m.ax] * restitution;
     }
-    return m.ax === 'y' ? 'top' : 'side';
+    return m.ax === 'y' ? (m.s > 0 ? 'top' : 'bottom') : 'side';
   }
 
   _collideHivesAndFrame(p, dt) {
-    if (this._collideBox(p, FIELD.FRAME) === 'top') {
+    for (const end of FRAME_ENDS) this._collideBox(p, end);
+    if (this._collideBox(p, FRAME_DECK) === 'top') {
       // roll off the frame top instead of resting there forever
       const len = Math.hypot(p.pos.x, p.pos.z) || 1;
       p.vel.x += (p.pos.x / len) * 2.5 * dt;

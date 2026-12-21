@@ -59,6 +59,12 @@ function segHits(x0, z0, x1, z1, r) {
 }
 
 function nextWaypoint(x, z, gx, gz) {
+  // CPU robots don't plan through the tunnel under the HIVE. If one ends up in it
+  // (shoved in), drive straight out the long side facing the goal.
+  if (inside(x, z, INNER)) {
+    const lim = FIELD.TUNNEL_HALF_X - H - 0.03;
+    return { x: Math.max(-lim, Math.min(lim, x)), z: (gz >= z ? INNER.maxZ : INNER.minZ) + (gz >= z ? 0.06 : -0.06) };
+  }
   const R = inside(x, z, OUTER) || inside(gx, gz, OUTER) ? INNER : OUTER;
   if (!segHits(x, z, gx, gz, R)) return { x: gx, z: gz };
   const m = 0.06;
