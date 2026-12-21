@@ -1,0 +1,82 @@
+# Builds the desktop app for macOS (Apple Silicon + Intel), Windows and Linux.
+#   • Push a tag like v1.2.0  → builds all four and publishes them on a GitHub Release.
+#   • "Run workflow" button (Actions tab) → builds them as downloadable artifacts only.
+name: Build & release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest,   platform: darwin, arch: arm64, asset: FTC-BIOBUZZ-Sim-mac-apple-silicon.zip }
+          - { os: macos-latest,   platform: darwin, arch: x64,   asset: FTC-BIOBUZZ-Sim-mac-intel.zip }
+          - { os: windows-latest, platform: win32,  arch: x64,   asset: FTC-BIOBUZZ-Sim-windows-x64.zip }
+          - { os: ubuntu-latest,  platform: linux,  arch: x64,   asset: FTC-BIOBUZZ-Sim-linux-x64.tar.gz }
+    runs-on: ${{ matrix.os }}
+    name: ${{ matrix.asset }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Package the app
+        run: npm run package -- --platform=${{ matrix.platform }} --arch=${{ matrix.arch }}
+
+      - name: Zip (macOS)
+        if: matrix.platform == 'darwin'
+        run: ditto -c -k --sequesterRsrc --keepParent "release/FTC BIOBUZZ Sim-darwin-${{ matrix.arch }}/FTC BIOBUZZ Sim.app" "${{ matrix.asset }}"
+
+      - name: Zip (Windows)
+        if: matrix.platform == 'win32'
+        shell: pwsh
+        run: Compress-Archive -Path "release/FTC BIOBUZZ Sim-win32-x64" -DestinationPath "${{ matrix.asset }}"
+
+      - name: Archive (Linux)
+        if: matrix.platform == 'linux'
+        run: tar -C release -czf "${{ matrix.asset }}" "FTC BIOBUZZ Sim-linux-x64"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+          body: |
+            ## Download
+            | Your computer | File |
+            |---|---|
+            | Mac with Apple Silicon (M1/M2/M3/M4) | **FTC-BIOBUZZ-Sim-mac-apple-silicon.zip** |
+            | Mac with Intel | **FTC-BIOBUZZ-Sim-mac-intel.zip** |
+            | Windows 10/11 | **FTC-BIOBUZZ-Sim-windows-x64.zip** |
+            | Linux (x64) | **FTC-BIOBUZZ-Sim-linux-x64.tar.gz** |
+
+            The apps aren't signed by Apple/Microsoft, so the first launch needs one extra click —
+            see [How to install](https://github.com/skid112233-art/ftc-sim#install) in the README.

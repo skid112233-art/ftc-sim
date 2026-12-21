@@ -1,0 +1,35 @@
+{
+  "name": "ftc-sim",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "app": "node electron/run-dev.js",
+    "models": "node --max-old-space-size=12000 electron/prepare-models.js",
+    "package": "node electron/package.js",
+    "package:mac": "node electron/package-mac.js"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
+    "draco3dgltf": "^1.5.9",
+    "electron": "^45.8.2",
+    "meshoptimizer": "^1.3.0",
+    "vite": "^8.4.5"
+  },
+  "dependencies": {
+    "three": "^0.188.0"
+  },
+  "main": "electron/main.js",
+  "productName": "FTC BIOBUZZ Sim",
+  "description": "3D FTC driver simulator for the 2026\u20132027 BIOBUZZ season \u2014 2v2 with CPU robots, a CPU referee, and Switch Pro / gamepad support.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/skid112233-art/ftc-sim.git"
+  }
+}

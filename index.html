@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>FTC BIOBUZZ Driver Simulator</title>
+    <style>
+      :root {
+        --red: #d8232a; --blue: #1f5fd8; --gold: #ffc629;
+        --panel: rgba(10, 14, 22, 0.78); --line: rgba(255, 255, 255, 0.12);
+        --text: #e9edf3; --dim: #93a0b3;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0f17; color: var(--text);
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; }
+      #app, #app canvas { position: fixed; inset: 0; display: block; }
+      .hud { position: fixed; pointer-events: none; z-index: 5; }
+      .hud button, .hud select { pointer-events: auto; }
+
+      /* ---------- Top-center broadcast scoreboard ---------- */
+      #scoreboard { top: 12px; left: 50%; transform: translateX(-50%); display: flex; align-items: stretch;
+        border-radius: 12px; overflow: hidden; box-shadow: 0 8px 30px rgba(0,0,0,.45); }
+      .alliance { width: 170px; padding: 6px 14px 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+      .alliance.red { background: linear-gradient(180deg, #e8323a, #a3161c); }
+      .alliance.blue { background: linear-gradient(180deg, #2d72f0, #153f9a); }
+      .alliance .label { font-size: 11px; font-weight: 800; letter-spacing: .18em; opacity: .9; }
+      .alliance .score { font-size: 46px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; text-shadow: 0 2px 6px rgba(0,0,0,.35); }
+      .alliance .break { font-size: 10px; opacity: .85; font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .alliance .cards { font-size: 13px; min-height: 16px; }
+      .center { background: #0e131c; min-width: 210px; padding: 6px 16px 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
+      #periodBadge { font-size: 11px; font-weight: 800; letter-spacing: .14em; padding: 2px 10px; border-radius: 999px; background: #2a3344; }
+      #clock { font-size: 50px; font-weight: 900; line-height: 1.05; font-variant-numeric: tabular-nums; }
+      #clockSub { font-size: 11px; color: var(--dim); white-space: nowrap; }
+      .center.auto #periodBadge { background: #6b3fd6; }
+      .center.transition #periodBadge { background: #8a6d00; }
+      .center.teleop #periodBadge { background: #1f8a4c; }
+      .center.final #periodBadge { background: var(--gold); color: #1a1300; }
+      .center.final #clock { color: var(--gold); animation: pulse 1s ease-in-out infinite; }
+      .center.final #clockSub { color: var(--gold); font-weight: 700; }
+      .center.post #clock { color: #ff6b6b; }
+      .center.practice #periodBadge { background: #0f7c8c; }
+      @keyframes pulse { 50% { opacity: .55; } }
+
+      /* ---------- Top-left driver status ---------- */
+      #status { top: 12px; left: 12px; width: 300px; background: var(--panel); border: 1px solid var(--line);
+        border-radius: 12px; padding: 10px 12px; font-size: 12px; backdrop-filter: blur(6px); }
+      #status h1 { font-size: 13px; margin: 0 0 6px; letter-spacing: .06em; display: flex; justify-content: space-between; align-items: center; }
+      .tag { font-size: 10px; padding: 2px 8px; border-radius: 999px; font-weight: 800; }
+      .tag.red { background: var(--red); } .tag.blue { background: var(--blue); }
+      .row { display: flex; justify-content: space-between; align-items: center; padding: 3px 0; border-bottom: 1px dashed var(--line); }
+      .row:last-of-type { border-bottom: 0; }
+      .row .k { color: var(--dim); }
+      .pill { font-weight: 800; padding: 1px 8px; border-radius: 999px; background: #263042; font-variant-numeric: tabular-nums; }
+      .pill.field { background: #146c43; } .pill.robot { background: #4a3a8c; }
+      .pill.full { background: #8a6d00; } .pill.bad { background: var(--red); animation: pulse .6s infinite; }
+      .ok { color: #4ade80; } .warn { color: #fbbf24; } .bad { color: #f87171; } .dim { color: var(--dim); }
+      .cpu-list { font-size: 11px; line-height: 1.5; opacity: 0.85; margin-top: 2px; }
+      .cpu-list .red { color: #ff7b7b; } .cpu-list .blue { color: #7fa8ff; }
+      .slidebar { width: 110px; height: 8px; border-radius: 4px; background: #263042; overflow: hidden; display: inline-block; vertical-align: middle; margin-right: 6px; }
+      #slideFill { height: 100%; width: 0; background: linear-gradient(90deg, #3ba3ff, #8af); transition: width .06s linear; }
+      #foulToast { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: #7f1015; border: 1px solid #ff4b4b;
+        font-weight: 700; font-size: 12px; display: none; }
+      #foulToast.show { display: block; animation: flash .5s ease-in-out 3; }
+      @keyframes flash { 50% { background: #c4161e; } }
+      details.legend { margin-top: 8px; pointer-events: auto; }
+      details.legend summary { cursor: pointer; color: var(--dim); font-size: 11px; }
+      .legend table { width: 100%; border-collapse: collapse; margin-top: 4px; font-size: 11px; }
+      .legend td { padding: 1.5px 0; vertical-align: top; }
+      .legend td:first-child { white-space: nowrap; padding-right: 8px; font-weight: 700; color: #cfe1ff; }
+      .legend .kb { color: var(--dim); font-size: 10px; }
+
+      /* ---------- Bottom-right referee / practice panel ---------- */
+      #ref { right: 12px; bottom: 12px; width: 280px; background: var(--panel); border: 1px solid var(--line);
+        border-radius: 12px; padding: 10px 12px; font-size: 12px; backdrop-filter: blur(6px); }
+      #ref h2 { font-size: 11px; letter-spacing: .14em; color: var(--dim); margin: 0 0 6px; }
+      .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
+      button { font: inherit; font-weight: 700; color: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 7px 8px; cursor: pointer; background: #263042; }
+      button:hover { filter: brightness(1.2); }
+      .b-minor { background: #8a6d00; } .b-major { background: #a3161c; }
+      .b-yellow { background: #d4a800; color: #1a1300; } .b-redc { background: #7a0c10; }
+      #modeBtn { width: 100%; background: #0f7c8c; }
+      select { font: inherit; background: #1b2230; color: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; }
+
+      /* ---------- Right event feed ---------- */
+      #feed { top: 140px; right: 12px; width: 280px; display: flex; flex-direction: column; gap: 5px; }
+      .feed-item { background: var(--panel); border-left: 4px solid #4b5568; border-radius: 6px; padding: 6px 9px; font-size: 12px; transition: opacity 1s; }
+      .feed-item.score { border-left-color: #22c55e; }
+      .feed-item.foul { border-left-color: #ef4444; background: rgba(90, 10, 14, .85); }
+      .feed-item.info { border-left-color: #60a5fa; }
+      .feed-item.fade { opacity: .35; }
+
+      /* ---------- Controller test panel (K) ---------- */
+      #padDebug { left: 50%; bottom: 12px; transform: translateX(-50%); max-width: 900px; margin: 0; padding: 10px 14px;
+        background: rgba(4, 8, 14, 0.92); border: 1px solid #3b7bff; border-radius: 10px; font: 12px/1.45 ui-monospace, Menlo, monospace;
+        color: #cfe1ff; white-space: pre-wrap; }
+      #padDebug[hidden] { display: none; }
+
+      /* ---------- Loading panel ---------- */
+      #loading { left: 12px; bottom: 12px; width: 420px; background: var(--panel); border: 1px solid var(--line);
+        border-radius: 12px; padding: 10px 12px; font-size: 12px; transition: opacity .6s; }
+      #loading.hidden { opacity: 0; }
+      #loading div + div { margin-top: 4px; }
+      #loading .warn { font-size: 11px; margin-top: 2px; }
+
+      /* ---------- CPU referee ---------- */
+      #refToggle { width: 100%; background: #1f6f3a; }
+      #refToggle.off { background: #4b5568; }
+      .ref-last { margin-top: 6px; padding: 6px 8px; border-radius: 8px; background: rgba(255,255,255,.05); font-size: 11px; line-height: 1.35; min-height: 30px; }
+      .ref-last.flash { animation: refflash .6s ease-in-out 2; }
+      @keyframes refflash { 50% { background: rgba(255, 212, 0, .35); } }
+      .ref-cards { margin-top: 4px; font-size: 11px; color: var(--dim); }
+      details.ref-manual { margin-top: 8px; pointer-events: auto; }
+      details.ref-manual summary { cursor: pointer; color: var(--dim); font-size: 11px; }
+
+      /* ---------- LINEUP panel (L) ---------- */
+      #lineupBtn { width: 100%; margin-top: 6px; background: #5b3fd0; }
+      #lineupPanel { left: 50%; top: 50%; transform: translate(-50%, -50%); width: 430px; z-index: 20; pointer-events: auto;
+        background: rgba(10, 14, 22, 0.96); border: 1px solid #6d5cff; border-radius: 14px; padding: 14px 16px; font-size: 13px;
+        box-shadow: 0 12px 40px rgba(0, 0, 0, .5); }
+      #lineupPanel[hidden] { display: none; }
+      #lineupPanel h2 { font-size: 13px; letter-spacing: .14em; margin: 0 0 10px; }
+      #lineupPanel .lu-row { display: grid; grid-template-columns: 96px 1fr 1fr; gap: 8px; align-items: center; margin: 7px 0; }
+      #lineupPanel .lu-row.two { grid-template-columns: 96px 1fr; }
+      #lineupPanel .lu-k { color: var(--dim); font-size: 12px; }
+      #lineupPanel .lu-sec { font-size: 11px; letter-spacing: .12em; color: var(--dim); margin-top: 12px; }
+      #lineupPanel label { display: flex; gap: 8px; align-items: center; margin-top: 12px; cursor: pointer; }
+      #lineupPanel .lu-btns { display: grid; grid-template-columns: 1.3fr 1fr 0.8fr; gap: 8px; margin-top: 14px; }
+      #luRandom { background: #b45309; } #luApply { background: #15803d; }
+      #lineupPanel .lu-note { font-size: 11px; color: var(--dim); margin-top: 8px; }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+
+    <!-- ===== Top-center: Red vs Blue scoreboard + match clock ===== -->
+    <div id="scoreboard" class="hud">
+      <div class="alliance red">
+        <div class="label">RED</div>
+        <div class="score" id="redScore">0</div>
+        <div class="break" id="redBreak">A 0 · T 0 · E 0 · F 0</div>
+        <div class="cards" id="redCards"></div>
+      </div>
+      <div class="center idle" id="scoreCenter">
+        <div id="periodBadge">PRE-MATCH</div>
+        <div id="clock">0:30</div>
+        <div id="clockSub">Press A to start</div>
+      </div>
+      <div class="alliance blue">
+        <div class="label">BLUE</div>
+        <div class="score" id="blueScore">0</div>
+        <div class="break" id="blueBreak">A 0 · T 0 · E 0 · F 0</div>
+        <div class="cards" id="blueCards"></div>
+      </div>
+    </div>
+
+    <!-- ===== Top-left: driver status ===== -->
+    <div id="status" class="hud">
+      <h1>FTC BIOBUZZ SIM <span id="allianceTag" class="tag red">RED ALLIANCE</span></h1>
+      <div class="row"><span id="padStatus" class="bad">○ No controller</span></div>
+      <div class="row"><span class="k">Drive mode</span><span id="driveMode" class="pill robot">ROBOT-CENTRIC</span></div>
+      <div class="row"><span class="k">Hopper</span><span id="hopperCount" class="pill">0/4</span></div>
+      <div class="row"><span class="k">Slide height</span><span><span class="slidebar"><span id="slideFill" style="display:block"></span></span><b id="slidePct">0%</b></span></div>
+      <div class="row"><span class="k">Launcher</span><b id="launcherInfo">LAUNCH</b></div>
+      <div class="row"><span class="k">Depollinator</span><span id="depolState" class="pill">STOWED</span></div>
+      <div class="row"><span class="k">Camera (C)</span><b id="camMode">Driver Station</b></div>
+      <div class="row cpu-rows"><span class="k">CPU robots (O)</span><span id="cpuState" class="pill">ON</span></div>
+      <div id="cpuList" class="cpu-list"></div>
+      <div id="foulToast"></div>
+      <details class="legend" open>
+        <summary>Switch Pro button legend</summary>
+        <table>
+          <tr><td>L-Stick</td><td>Drive / strafe <span class="kb">WASD</span></td></tr>
+          <tr><td>R-Stick X</td><td>Rotate <span class="kb">Q / E</span></td></tr>
+          <tr><td>ZL (hold)</td><td>Slow mode 40% <span class="kb">Shift</span></td></tr>
+          <tr><td>ZR (hold)</td><td>Intake · at a FLOWER base: depollinate <span class="kb">Space</span></td></tr>
+          <tr><td>L + ZR</td><td>Reverse / spit out <span class="kb">B</span></td></tr>
+          <tr><td>Y / X</td><td>Raise / lower slide <span class="kb">↑ / ↓</span></td></tr>
+          <tr><td>R</td><td>Launch / drop (hold = keep firing) <span class="kb">F</span></td></tr>
+          <tr><td>D-pad ↑↓</td><td>Wrist angle <span class="kb">] / [</span></td></tr>
+          <tr><td>D-pad ←→</td><td>Launcher power <span class="kb">- / =</span></td></tr>
+          <tr><td>A</td><td>Start / reset match <span class="kb">Enter</span></td></tr>
+          <tr><td>Minus (−)</td><td>Robot ↔ field-centric <span class="kb">G</span></td></tr>
+          <tr><td>Plus (+)</td><td>Reset robot pose <span class="kb">0</span></td></tr>
+          <tr><td>Keyboard</td><td>C camera · V swap view side · M mode · P human player · Z zones · T rotate CAD · K controller test · O CPU robots on/off · L lineup</td></tr>
+        </table>
+      </details>
+    </div>
+
+    <!-- ===== Controller test panel (K key) ===== -->
+    <pre id="padDebug" class="hud" hidden></pre>
+
+    <!-- ===== Right: event feed ===== -->
+    <div id="feed" class="hud"></div>
+
+    <!-- ===== Bottom-right: referee / practice tools ===== -->
+    <div id="ref" class="hud">
+      <h2>MATCH MODE</h2>
+      <button id="modeBtn">Mode: FULL MATCH</button>
+      <button id="lineupBtn">👥 LINEUP · alliance & robots (L)</button>
+      <h2 style="margin-top:10px">🧑‍⚖️ CPU REFEREE</h2>
+      <button id="refToggle">CPU referee: ON — calling fouls & cards</button>
+      <div id="refLast" class="ref-last">Watching the match… no calls yet.</div>
+      <div id="refCards" class="ref-cards"></div>
+      <details class="ref-manual">
+        <summary>Manual calls (override)</summary>
+        <h2 style="margin-top:6px">foul committed by
+          <select id="foulTarget"><option value="RED">RED</option><option value="BLUE">BLUE</option></select>
+        </h2>
+        <div class="btns">
+          <button class="b-minor" data-ref="minor">+5 Minor Foul</button>
+          <button class="b-major" data-ref="major">+20 Major Foul</button>
+          <button class="b-yellow" data-ref="yellow">Yellow Card</button>
+          <button class="b-redc" data-ref="red">Red Card</button>
+        </div>
+      </details>
+    </div>
+
+    <!-- ===== LINEUP panel (L): your alliance, partner, opponents ===== -->
+    <div id="lineupPanel" class="hud" hidden>
+      <h2>👥 LINEUP</h2>
+      <div class="lu-row two"><span class="lu-k">Your alliance</span>
+        <select id="luAlliance"><option value="RED">RED (left wall)</option><option value="BLUE">BLUE (right wall)</option></select></div>
+      <div class="lu-sec">YOUR PARTNER</div>
+      <div class="lu-row"><span class="lu-k">Partner</span><select id="luPartner"></select><select id="luPartnerRole"></select></div>
+      <div class="lu-sec">OPPONENTS</div>
+      <div class="lu-row"><span class="lu-k">Opponent 1</span><select id="luOpp1"></select><select id="luOpp1Role"></select></div>
+      <div class="lu-row"><span class="lu-k">Opponent 2</span><select id="luOpp2"></select><select id="luOpp2Role"></select></div>
+      <label><input type="checkbox" id="luShuffle"> 🎲 New random lineup every match (and every launch)</label>
+      <div class="lu-btns">
+        <button id="luRandom">🎲 Randomize now</button>
+        <button id="luApply">Apply</button>
+        <button id="luClose">Close</button>
+      </div>
+      <div class="lu-note">Applying or randomizing restarts the match from the beginning.</div>
+    </div>
+
+    <!-- ===== Bottom-left: CAD loading status ===== -->
+    <div id="loading" class="hud">
+      <div id="loadField">Field: checking…</div>
+      <div id="loadRobot">Robot: waiting…</div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
