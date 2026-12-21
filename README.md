@@ -96,6 +96,7 @@ Press **L** (or the purple **LINEUP** button) to choose:
   - **Aggressive** hunts and still shoots now and then.
 
 Hit **🎲 Randomize** to roll a new lineup. By default, every new match gets a random lineup and alliance.
+A random lineup never repeats a robot: your partner is never also an opponent, and the two opponents are different robots.
 
 ### CPU referee
 The referee calls fouls as they happen:

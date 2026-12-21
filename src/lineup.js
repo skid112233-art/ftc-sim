@@ -24,15 +24,29 @@ function valid(l) {
     Array.isArray(l.opponents) && l.opponents.length === 2 && l.opponents.every(okSlot);
 }
 
-/** A random alliance for you, a random partner and two random opponents (usual styles). */
+/** Fisher–Yates shuffle (a copy). */
+function shuffled(a) {
+  const b = [...a];
+  for (let i = b.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [b[i], b[j]] = [b[j], b[i]];
+  }
+  return b;
+}
+
+/**
+ * A random alliance for you, a random partner and two random opponents (usual styles).
+ * No robot appears twice: your partner is never also an opponent, and the two
+ * opponents are different robots. (Repeats only if the catalog has < 3 robots.)
+ */
 export function randomLineup() {
   const names = robots();
-  const opp = [pick(names), pick(names)];
-  if (names.length > 1 && opp[0] === opp[1] && Math.random() < 0.6) opp[1] = pick(names.filter((n) => n !== opp[0]));
+  let order = shuffled(names);
+  while (order.length < 3) order = order.concat(shuffled(names)); // tiny catalog: repeats unavoidable
   return {
     alliance: Math.random() < 0.5 ? 'RED' : 'BLUE',
-    partner: { robot: pick(names) },
-    opponents: opp.map((robot) => ({ robot })),
+    partner: { robot: order[0] },
+    opponents: [{ robot: order[1] }, { robot: order[2] }],
   };
 }
 
