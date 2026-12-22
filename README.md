@@ -55,6 +55,7 @@ standard gamepad support.
 
 Press **A** (or **Enter**) to start a match: 0:30 AUTO, a short transition, then 2:00 TELEOP.
 Every robot starts the match preloaded with 4 POLLEN (the max) (`PRELOAD_POLLEN` in `src/controls.js`, 0 to turn off).
+Your robot, Sparky Jr, is a turret bot: its shooter spins on the turntable and auto-aims at your HIVE opening wherever you drive, so you only set the angle and power. Nudge it with the D-pad (`CONFIG.TURRET` in `src/controls.js`).
 The HIVE is open underneath between its two short ends, so you can drive straight under it to the other side (CPU robots still go around).
 The left panel lists every button. The basics:
 
@@ -67,6 +68,8 @@ The left panel lists every button. The basics:
 | ZL (hold) | LT (hold) | Shift | Slow mode |
 | L + ZR | LB + RT | B | Spit pieces back out |
 | Y / X | X / Y | ↑ / ↓ | Raise / lower slide |
+| D-pad ← / → | D-pad ← / → | , / . | Nudge the turret (it auto-aims at your HIVE) |
+| L-stick / R-stick click | L-stick / R-stick click | - / = | Launcher power down / up |
 | Minus | View / Back | G | Robot-centric ↔ field-centric drive |
 | Plus | Menu / Start | 0 | Reset robot pose |
 | A | A | Enter | Start / reset the match |

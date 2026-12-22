@@ -282,6 +282,7 @@ scene.add(robotGroup);
 const chassisPivot = new THREE.Group();
 robotGroup.add(chassisPivot);
 let chassisModel = null;
+let turretNode = null; // the CAD turret (housing + flywheels), origin on the turntable axis
 const fallbackRobot = buildFallbackRobot();
 robotGroup.add(fallbackRobot);
 
@@ -383,7 +384,11 @@ function buildMechanisms() {
   flySpin.add(flyMark);
   wrist.add(flySpin);
   carriage.add(wrist);
-  root.add(slide);
+  // Turret: the slide + launcher spin about the turntable axis (robot-local x, z).
+  const turret = new THREE.Group();
+  turret.name = 'turret';
+  turret.add(slide);
+  root.add(turret);
 
   // ---- Hopper (4-piece bin) ----
   const hopper = new THREE.Mesh(
@@ -410,7 +415,9 @@ function buildMechanisms() {
   const standIns = [intake, ...stages, plate, body, flySpin, hopper];
 
   return {
-    root, rollerSpin, carriage, wrist, slots,
+    root, rollerSpin, carriage, wrist, slots, turret,
+    /** Put the turret axis at robot-local (x, z) and point it yaw radians from straight ahead (CCW +). */
+    setTurret(x, z, yaw) { turret.position.set(x, 0, z); turret.rotation.y = yaw; },
     showStandIns(on) { for (const m of standIns) m.visible = on; },
     update(dt, { slideH, pitchTarget, intakeDir, flywheel }) {
       stages.forEach((s, k) => (s.position.y = 0.04 + (k * slideH) / 2));
@@ -585,6 +592,7 @@ async function loadRobot() {
   try {
     const { gltf, file } = await loadFirstAvailable(CONFIG.ROBOT_MODEL_URLS, 'robot', 'Robot');
     chassisModel = gltf.scene;
+    turretNode = chassisModel.getObjectByName('TURRET') || null;
     enableShadows(chassisModel);
     chassisPivot.add(chassisModel);
     applyChassisTransform();
@@ -630,6 +638,7 @@ const robot = {
   vf: 0, vs: 0, omega: 0,          // body-frame velocities
   slideH: 0, slideV: 0,
   pitchDeg: CONFIG.LAUNCH_PITCH_DEG,
+  turretYaw: 0, turretNudge: 0,      // turret angle from straight ahead (CCW +), manual offset
   power: CONFIG.LAUNCH_SPEED,
   cooldown: 0,
   fieldCentric: false,
@@ -646,6 +655,7 @@ const robotState = {
 };
 
 function setRobotPose({ x, z, heading }) {
+  robot.turretNudge = 0;
   robot.x = x; robot.z = z; robot.heading = heading;
   robot.vf = robot.vs = robot.omega = 0;
   robot.slideH = robot.slideV = 0;
@@ -714,6 +724,38 @@ function handleActions(inp) {
 }
 
 // --------------------------- Robot motion -----------------------------------
+// -----------------------------------------------------------------------------
+//  Turret: auto-aims at your HIVE opening; D-pad ←/→ adds a manual nudge.
+//  robot.turretYaw = angle from straight ahead (robot-local, CCW +).
+// -----------------------------------------------------------------------------
+const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const turretAxis = new THREE.Vector3();
+function updateTurret(dt, inp, enabled) {
+  const T = CONFIG.TURRET;
+  if (!T.ENABLED) { robot.turretYaw = 0; mech.setTurret(0, 0, 0); if (turretNode) turretNode.rotation.y = 0; return; }
+  robotGroup.updateMatrixWorld(true);
+  // axis in robot-local space (from the CAD turret if loaded; otherwise the robot center)
+  if (turretNode) robotGroup.worldToLocal(turretNode.getWorldPosition(turretAxis));
+  else turretAxis.set(0, 0, 0);
+  if (enabled) {
+    const nudge = T.NUDGE_DEG_PER_S * DEG * dt;
+    if (inp.turretLeft) robot.turretNudge += nudge;
+    if (inp.turretRight) robot.turretNudge -= nudge;
+    robot.turretNudge = Math.max(-T.NUDGE_MAX_DEG * DEG, Math.min(T.NUDGE_MAX_DEG * DEG, robot.turretNudge));
+  }
+  // where the HIVE opening is, seen from the turret axis
+  const aim = game.hiveAim(ALLIANCE);
+  const axisW = robotGroup.localToWorld(turretAxis.clone());
+  const targetYawW = Math.atan2(-(aim.z - axisW.z), aim.x - axisW.x);
+  const limit = T.LIMIT_DEG * DEG;
+  const want = Math.max(-limit, Math.min(limit, wrapPi(targetYawW - robotGroup.rotation.y) + robot.turretNudge));
+  const step = T.SPEED_DEG * DEG * dt;
+  robot.turretYaw += Math.max(-step, Math.min(step, want - robot.turretYaw));
+  mech.setTurret(turretAxis.x, turretAxis.z, robot.turretYaw);
+  // the CAD turret faces CAD +X at rest; the chassis CAD is turned by ROBOT_ROTATION_Y_OFFSET
+  if (turretNode) turretNode.rotation.y = robot.turretYaw - CONFIG.ROBOT_ROTATION_Y_OFFSET;
+}
+
 function syncRobotTransform() {
   const yaw = baseYaw + robot.heading;
   fwd.set(Math.cos(yaw), 0, -Math.sin(yaw));
@@ -776,6 +818,7 @@ function updateRobot(dt, inp) {
   const intakeOn = enabled && inp.intake;
   const reverseOn = enabled && inp.reverse;
   updateDepollinator(dt, !!robotState.depollinating);
+  updateTurret(dt, inp, enabled);
   mech.update(dt, {
     slideH: robot.slideH,
     pitchTarget,
@@ -1078,7 +1121,8 @@ function updateHud(dt, inp) {
   hud.slidePct.textContent = `${pct}%`;
   hud.launcher.textContent = robotState.dropMode
     ? `FLOWER DROP · ${CONFIG.DROP_SPEED} m/s`
-    : `LAUNCH · ${robot.pitchDeg.toFixed(0)}° · ${robot.power.toFixed(2)} m/s`;
+    : `LAUNCH · ${robot.pitchDeg.toFixed(0)}° · ${robot.power.toFixed(2)} m/s` +
+      (CONFIG.TURRET.ENABLED ? ` · 🎯${Math.round(robot.turretNudge / DEG) ? ` ${robot.turretNudge > 0 ? '+' : ''}${Math.round(robot.turretNudge / DEG)}°` : ''}` : '');
   hud.cam.textContent = cameraMode === 'DRIVER' ? `Driver Stn · ${viewSide} ${CONFIG.DRIVER_VIEW_PITCH_DEG}°` : '3rd-Person Follow';
   hud.depol.textContent = robotState.depollinating ? 'DEPLOYED ↓ depollinating' : 'STOWED';
   hud.depol.className = robotState.depollinating ? 'pill field' : 'pill';
@@ -1135,4 +1179,4 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // Handy for debugging in the browser console: window.sim.game, window.sim.robot …
-window.sim = { scene, game, robot, cpu, CONFIG, robotGroup, otherAlliance, camera, renderer, freeCam: false };
+window.sim = { THREE, scene, game, robot, cpu, CONFIG, robotGroup, otherAlliance, camera, renderer, freeCam: false };

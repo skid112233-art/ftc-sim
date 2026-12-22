@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Logger, NodeIO } from '@gltf-transform/core';
+import { Logger, NodeIO, getBounds } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { dedup, meshopt, prune, simplify, weld } from '@gltf-transform/functions';
 import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
@@ -25,6 +25,8 @@ const PIPELINE_VERSION = 2;
 
 // Tune here if the lite robot looks too blocky (raise ratio / lower mergedErrorM)
 // or runs slowly (the opposite).
+const TURRET_AXIS = [-0.225, 0.13, 0.010]; // center of the turntable bearing in Sparky_Jr.glb
+
 export const JOBS = [
   {
     name: 'Robot',
@@ -34,6 +36,16 @@ export const JOBS = [
     error: 0.012,         //   max error as a fraction of each part's size
     mergedRatio: 0.35,    // pass 2, after merging by color
     mergedErrorM: 0.0012, //   max error in meters (1.2 mm)
+    // Sparky Jr is a turret bot: the shooter (housing, flywheels, their motor) sits on a
+    // goBILDA turntable bearing centered at TURRET_AXIS (CAD meters, Y up). Those parts go
+    // in their own "TURRET" node whose origin is the axis, so the sim can spin it.
+    splitNode: (name, b) => {
+      const cx = (b.min[0] + b.max[0]) / 2, cz = (b.min[2] + b.max[2]) / 2;
+      const onTurret = b.min[1] >= 0.145 && Math.hypot(cx - TURRET_AXIS[0], cz - TURRET_AXIS[2]) < 0.12;
+      return onTurret ? 'TURRET' : 'CHASSIS';
+    },
+    pivots: { TURRET: TURRET_AXIS },
+    version: 5,
   },
   {
     name: 'Field',
@@ -131,7 +143,7 @@ function normalMatrix(m) { // inverse-transpose of the upper 3x3 (column-major)
   ];
 }
 
-function mergeByMaterial(doc, { dropNodes, keepNodes, splitBy, mergedRatio, mergedErrorM, log }) {
+function mergeByMaterial(doc, { dropNodes, keepNodes, splitBy, splitNode, pivots = {}, mergedRatio, mergedErrorM, log }) {
   const root = doc.getRoot();
   const scene = root.getDefaultScene() || root.listScenes()[0];
 
@@ -151,20 +163,37 @@ function mergeByMaterial(doc, { dropNodes, keepNodes, splitBy, mergedRatio, merg
     });
   }
 
+  // splitNode: decide per top-level part (the assembly's direct children) from its name
+  // and world bounds, e.g. which parts ride on a turret.
+  const partSplit = new Map();
+  if (splitNode) {
+    let tops = scene.listChildren();
+    if (tops.length === 1 && tops[0].listChildren().length) tops = tops[0].listChildren(); // one assembly root
+    const counts = {};
+    for (const top of tops) {
+      let b; try { b = getBounds(top); } catch { continue; }
+      if (!isFinite(b.min[0])) continue;
+      const sp = splitNode(top.getName() || '', b);
+      counts[sp] = (counts[sp] || 0) + 1;
+      top.traverse((c) => partSplit.set(c, sp));
+    }
+    log(`   parts per group: ${Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(', ')}`);
+  }
+
   // pass 1: count, so we can allocate typed arrays once
   const groups = new Map(); // split|material → { split, mat, verts, tris, parts: [] }
   scene.traverse((node) => {
     const mesh = node.getMesh();
     if (!mesh || dropped.has(node)) return;
     if (keepNodes && !owner.has(node)) return;
-    const split = splitBy ? splitBy(owner.get(node) || '') : 'merged';
+    const split = splitNode ? (partSplit.get(node) || 'CHASSIS') : splitBy ? splitBy(owner.get(node) || '') : 'merged';
     const world = node.getWorldMatrix();
     for (const prim of mesh.listPrimitives()) {
       if (prim.getMode() !== 4) continue; // triangles only
       const pos = prim.getAttribute('POSITION');
       if (!pos) continue;
       const mat = prim.getMaterial();
-      const key = splitBy ? `${split}|${root.listMaterials().indexOf(mat)}` : mat; // one mesh per color (per split)
+      const key = splitBy || splitNode ? `${split}|${root.listMaterials().indexOf(mat)}` : mat; // one mesh per color (per split)
       if (!groups.has(key)) groups.set(key, { split, mat, verts: 0, tris: 0, parts: [] });
       const g = groups.get(key);
       const idx = prim.getIndices();
@@ -196,7 +225,8 @@ function mergeByMaterial(doc, { dropNodes, keepNodes, splitBy, mergedRatio, merg
       for (let k = 0; k < pos.getCount(); k++, v++) {
         pos.getElement(k, el);
         const [x, y, z] = mat4MulVec(world, el[0], el[1], el[2], 1);
-        P[v * 3] = x; P[v * 3 + 1] = y; P[v * 3 + 2] = z;
+        const pv = pivots[g.split] || [0, 0, 0]; // a pivoting group is stored relative to its pivot
+        P[v * 3] = x - pv[0]; P[v * 3 + 1] = y - pv[1]; P[v * 3 + 2] = z - pv[2];
         if (nrm) {
           nrm.getElement(k, el);
           let nx = nm[0] * el[0] + nm[1] * el[1] + nm[2] * el[2];
@@ -240,7 +270,7 @@ function mergeByMaterial(doc, { dropNodes, keepNodes, splitBy, mergedRatio, merg
 
   // replace the whole scene with one node per split holding the merged mesh
   for (const child of scene.listChildren()) child.dispose();
-  for (const [name, mesh] of meshes) scene.addChild(doc.createNode(name).setMesh(mesh));
+  for (const [name, mesh] of meshes) scene.addChild(doc.createNode(name).setMesh(mesh).setTranslation(pivots[name] || [0, 0, 0]));
   log(`   merged into ${groups.size} draw calls · ${Math.round(inTris / 1000)}k → ${Math.round(outTris / 1000)}k triangles`);
 }
 

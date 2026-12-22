@@ -106,6 +106,16 @@ export const CONFIG = {
   DROP_PITCH_DEG: -15,           // wrist angle in DROP mode
   LAUNCH_INTERVAL: 0.1,          // hold R: one piece every 0.1 s (a tap always fires instantly)
 
+  // ---------- Turret (Sparky Jr's shooter spins on a turntable) ----------
+  // The turret auto-aims at your HIVE opening wherever you drive; D-pad ←/→ nudges it.
+  TURRET: {
+    ENABLED: true,
+    LIMIT_DEG: 170,        // turns at most this far either way from straight ahead (cable limit)
+    SPEED_DEG: 300,        // max slew speed, degrees per second
+    NUDGE_DEG_PER_S: 40,   // D-pad ←/→ held: manual offset speed
+    NUDGE_MAX_DEG: 45,     // largest manual offset
+  },
+
   // ---------- Gamepad button indices (W3C "standard" mapping) ----------
   // In Chrome's standard mapping the face buttons are by POSITION:
   //   0 = bottom (Switch "B"), 1 = right ("A"), 2 = left ("Y"), 3 = top ("X").
@@ -122,6 +132,8 @@ export const CONFIG = {
     INTAKE: 7,        // ZR
     TOGGLE_DRIVE: 8,  // Minus (-)
     RESET_POSE: 9,    // Plus (+)
+    POWER_DOWN: 10,   // left-stick click
+    POWER_UP: 11,     // right-stick click
     DPAD_UP: 12, DPAD_DOWN: 13, DPAD_LEFT: 14, DPAD_RIGHT: 15,
   },
 };
@@ -368,8 +380,11 @@ export class DriverInput {
       start: edge(startBtn) || tap('Enter'),
       toggleDrive: edge(B.TOGGLE_DRIVE) || tap('KeyG'),
       resetPose: edge(B.RESET_POSE) || tap('Digit0') || tap('Home'),
-      powerUp: dEdge('right') || tap('Equal'),
-      powerDown: dEdge('left') || tap('Minus'),
+      // Launcher power: stick clicks (the D-pad ←/→ nudges the turret instead, unless the turret is off)
+      powerUp: edge(B.POWER_UP) || tap('Equal') || (!CONFIG.TURRET.ENABLED && dEdge('right')),
+      powerDown: edge(B.POWER_DOWN) || tap('Minus') || (!CONFIG.TURRET.ENABLED && dEdge('left')),
+      turretLeft: dpad.left || key('Comma'),    // nudge the turret counter-clockwise
+      turretRight: dpad.right || key('Period'), // … clockwise
       camera: tap('KeyC'),
       swapView: tap('KeyV'),
       toggleMode: tap('KeyM'),
