@@ -129,6 +129,10 @@ export const CONFIG = {
     AUTO_ARC: true,
     TIP: { FORWARD_M: 0.1, HEIGHT_M: 0.33 }, // where balls leave: just ahead of the turret axis, at Sparky Jr's flywheels
     TRIM_STEP_M: 0.05, TRIM_MAX_M: 0.4,
+    // Shooting range: shots only go in from the band beside the HIVEs, from the near edge of your
+    // HIVE to this fraction of the way to the far edge of the other HIVE, on your opening's side
+    // (0 = shoot from anywhere)
+    RANGE_FRACTION: 0.625,
   },
 
   // ---------- Gamepad button indices (W3C "standard" mapping) ----------

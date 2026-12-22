@@ -191,6 +191,45 @@ for (const al of ['RED', 'BLUE']) {
 }
 scene.add(zonesGroup);
 
+// Shooting range (CONFIG.TURRET.RANGE_FRACTION). From your driver station the two HIVEs look
+// like an "=" sign: yours is the near bar, the other alliance's the far bar. Shots only go in
+// while your robot is in the band from the near edge of your HIVE to RANGE_FRACTION of the way
+// to the far edge of the other HIVE, on the side your basket's opening faces.
+function shotRange(al) {
+  const fwd = al === 'RED' ? 1 : -1;            // driver-station "up the field" along x
+  const near = -FIELD.HIVE_BOX_X[1], far = FIELD.HIVE_BOX_X[1];
+  const lo = near, hi = near + (far - near) * CONFIG.TURRET.RANGE_FRACTION; // in "up the field" metres
+  const aim = game.hiveAim(al);
+  return { fwd, lo, hi, side: Math.sign(aim.dirZ) || 1 };
+}
+const inShotRange = (al, x, z) => {
+  if (!(CONFIG.TURRET.RANGE_FRACTION > 0)) return true;
+  const r = shotRange(al), u = x * r.fwd;
+  return u >= r.lo && u <= r.hi && z * r.side > FIELD.FRAME.maxZ;
+};
+// the band on the floor (Z toggles it with the other zones); follows your alliance / opening side
+const rangeZone = new THREE.Group();
+{
+  const mat = new THREE.MeshBasicMaterial({ color: 0xffd84a, transparent: true, opacity: 0.16, depthWrite: false });
+  const plane = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+  plane.rotation.x = -Math.PI / 2;
+  const edge = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 0.001, 1)), new THREE.LineBasicMaterial({ color: 0xffd84a }));
+  rangeZone.add(plane, edge);
+  zonesGroup.add(rangeZone);
+}
+let rangeZoneKey = '';
+function updateRangeZone() {
+  rangeZone.visible = CONFIG.TURRET.ENABLED && CONFIG.TURRET.AUTO_ARC && CONFIG.TURRET.RANGE_FRACTION > 0;
+  if (!rangeZone.visible) return;
+  const r = shotRange(ALLIANCE), key = `${ALLIANCE}${r.side}${r.hi}`;
+  if (key === rangeZoneKey) return;
+  rangeZoneKey = key;
+  const x0 = Math.min(r.lo * r.fwd, r.hi * r.fwd), x1 = Math.max(r.lo * r.fwd, r.hi * r.fwd);
+  const z0 = r.side > 0 ? FIELD.FRAME.maxZ : -FIELD.HALF, z1 = r.side > 0 ? FIELD.HALF : FIELD.FRAME.minZ;
+  rangeZone.position.set((x0 + x1) / 2, 0.006, (z0 + z1) / 2);
+  rangeZone.scale.set(x1 - x0, 1, z1 - z0);
+}
+
 // =============================================================================
 //  CPU referee figure: stands at the audience-side wall, watches the play and
 //  raises a flag (fouls: the offending alliance's color) or a card (yellow/red).
@@ -811,8 +850,9 @@ function solveAutoArc() {
   const theta = CONFIG.TURRET.HOOD_DEG * DEG;
   // only search again when something that matters changed (the check replays physics)
   const key = [tip.x, tip.y, tip.z, worldVel.x, worldVel.z].map((n) => Math.round(n * 100)).join(',') + `|${robot.trim.toFixed(2)}|${aim.up}|${ALLIANCE}`;
-  if (key !== autoCache.key) {
-    autoCache.key = key;
+  const outOfRange = !inShotRange(ALLIANCE, robot.x, robot.z);
+  if (key + outOfRange !== autoCache.key) {
+    autoCache.key = key + outOfRange;
     const solve = (ax, depth) => {
       const tz0 = aim.z - aim.dirZ * depth, tx0 = ax - aim.dirX * depth;
       const dx = tx0 - tip.x, dz = tz0 - tip.z, d = Math.hypot(dx, dz) || 1;
@@ -831,9 +871,19 @@ function solveAutoArc() {
         }
       }
     }
+    if (best && outOfRange) {
+      // out of shooting range: the shot comes up long or short and misses the HIVE
+      for (const k of [1.18, 0.84, 1.3, 0.72, 1.45]) {
+        const w = best.clone(); w.x = (w.x - worldVel.x) * k + worldVel.x; w.z = (w.z - worldVel.z) * k + worldVel.z;
+        if (!game.shotClears(ALLIANCE, tip, w)) { best = w; break; }
+      }
+      clear = false;
+    }
     autoCache.v = best;
     autoCache.clear = !!clear;
   }
+  robotState.outOfRange = outOfRange;
+  updateRangeZone();
   robot.pitchDeg = CONFIG.TURRET.HOOD_DEG;
   if (!autoCache.v) { // out of reach: show a plain 65° shot at the current speed
     robotState.autoShot = null;
@@ -1296,7 +1346,7 @@ function updateHud(dt, inp) {
   hud.launcher.textContent = robotState.dropMode
     ? `FLOWER DROP · ${CONFIG.DROP_SPEED} m/s`
     : autoArcOn()
-      ? (robotState.autoBlocked ? '⚠ NO CLEAN SHOT — move · ' : '') + `AUTO · ${CONFIG.TURRET.HOOD_DEG}° · ${robot.power.toFixed(1)} m/s` +
+      ? (robotState.outOfRange ? '⚠ OUT OF RANGE — get in the yellow zone · ' : robotState.autoBlocked ? '⚠ NO CLEAN SHOT — move · ' : '') + `AUTO · ${CONFIG.TURRET.HOOD_DEG}° · ${robot.power.toFixed(1)} m/s` +
         `${Math.abs(robot.trim) > 0.005 ? ` · ${robot.trim > 0 ? '+' : ''}${robot.trim.toFixed(2)} m` : ''}` +
         `${Math.round(robot.turretNudge / DEG) ? ` · 🎯 ${robot.turretNudge > 0 ? '+' : ''}${Math.round(robot.turretNudge / DEG)}°` : ''}`
       : `LAUNCH · ${robot.pitchDeg.toFixed(0)}° · ${robot.power.toFixed(2)} m/s` +
