@@ -606,6 +606,18 @@ export class CpuRobot {
     this.thinkTimer -= dt;
     if (this.thinkTimer <= 0) { this.think(); this.thinkTimer = 0.2; }
 
+    // The ref called something on us → the drive coach says "ease off". A verbal warning
+    // makes it play clean for a while; a real foul for longer, and repeat calls stack up.
+    if (this._cautionMatch !== g.resetCount) { this._cautionMatch = g.resetCount; this.caution = 0; this.cautionUntil = 0; } // new match: clean slate
+    if ((r.refCalls || 0) !== (this._seenCalls || 0)) {
+      const fouled = (r.refFouls || 0) !== (this._seenFouls || 0);
+      this._seenCalls = r.refCalls || 0; this._seenFouls = r.refFouls || 0;
+      this.caution = Math.min(1, (this.caution || 0) + (fouled ? 0.5 : 0.25));
+      this.cautionUntil = Math.max(this.cautionUntil || 0, this.clock) + (fouled ? 25 : 12) * (0.5 + this.caution);
+      if (this.task.type === 'defend') this.task.backoffUntil = this.clock + 1.5; // let go right away
+    }
+    if (this.clock > (this.cautionUntil || 0)) this.caution = Math.max(0, (this.caution || 0) - dt / 60);
+
     const enabled = g.cpuEnabled();
     // a defender is built to be fast and pushy
     const maxV = CONFIG.MAX_SPEED * (this.role !== 'offense' ? 0.7 + 0.25 * this.skill : 0.55 + 0.35 * this.skill);
@@ -681,30 +693,30 @@ export class CpuRobot {
           const tg = t.target;
           const dg = this._defenseGoal(tg);
           t.mode = dg.mode;
-          // after pinning it for a while, back off for a moment (then come right back)
-          const touching = dg.d < 2 * H * 1.25;
-          const stuck = touching && Math.hypot(tg.vel.x, tg.vel.z) < 0.2;
-          t.pinT = stuck ? (t.pinT || 0) + dt : Math.max(0, (t.pinT || 0) - dt * 0.5);
-          // carded → its drive coach says "play clean": short pins, and hands off in their LOADING ZONE
+          // Pins (G421) are a 3-count: a clean drive team lets go before 3 and stays 2 ft away
+          // until the count is over. This one usually does — sometimes it hangs on too long.
+          // Carded, or the ref just called something on it → "play clean": lets go early.
           const carded = g.scores[this.alliance].yellow > 0 && g.ref.on;
-          if (!t.patience) t.patience = carded ? 1.6 + Math.random() * 0.9 : this.role === 'aggressive' ? 4.5 + Math.random() * 3 : 3.2 + Math.random() * 2.5;
-          const inTheirZone = carded && g._robotTouchesRect(tg, FIELD.ZONES[tg.alliance].loading);
+          const careful = g.ref.on && (carded || this.clock < (this.cautionUntil || 0));
+          if (!t.letGo) t.letGo = careful ? 1.3 + Math.random() * 0.5
+            : this.role === 'aggressive' ? 2.2 + Math.random() * 1.3   // over 3 s about a quarter of the time
+            : 2.0 + Math.random() * 1.2;                               // over 3 s now and then
+          const pin = g.ref.on ? g.pinState(tg, r) : { active: false, count: 0, fouls: 0 };
+          const countNow = pin.count - 3 * pin.fouls;
+          if (pin.active && !t.releasing && (countNow >= t.letGo || pin.fouls > 0)) { t.releasing = true; t.releaseStart = this.clock; t.letGo = 0; }
+          if (t.releasing && (!pin.active || this.clock - t.releaseStart > 7)) t.releasing = false;
           if (this.role === 'aggressive' && r.hopper.length < r.holdLimit) r.intakeOn = true; // scoop up whatever it runs over
-          if (t.pinT > t.patience) { t.backoffUntil = this.clock + 0.9 + Math.random() * 0.6; t.pinT = 0; t.patience = 0; }
-          if (t.backoffUntil > this.clock) {
+          if (t.releasing || t.backoffUntil > this.clock) {
+            // back off and keep a 2 ft+ gap until the pin count is over
             const ux = this.x - tg.pos.x, uz = this.z - tg.pos.z, ul = Math.hypot(ux, uz) || 1;
-            goal = { x: this.x + (ux / ul) * 0.7, z: this.z + (uz / ul) * 0.7 };
+            const gap = ul - 2 * H;
+            goal = gap > 0.8 ? { x: this.x, z: this.z } : { x: this.x + (ux / ul) * 0.7, z: this.z + (uz / ul) * 0.7 };
             t.mode = 'reset';
-          } else if (inTheirZone) {
-            // wait just outside, ready to pounce when it comes out
-            const ux = this.x - tg.pos.x, uz = this.z - tg.pos.z, ul = Math.hypot(ux, uz) || 1;
-            goal = { x: tg.pos.x + (ux / ul) * 0.85, z: tg.pos.z + (uz / ul) * 0.85 };
-            t.mode = 'shadow';
           } else {
             goal = { x: dg.x, z: dg.z };
           }
           yawDes = yawToward(tg.pos.x - this.x, tg.pos.z - this.z); // square up, bumper first
-          speed = maxV;
+          speed = careful ? maxV * (0.8 - 0.25 * (this.caution || 0)) : maxV;
           break;
         }
         default: break;
@@ -856,8 +868,9 @@ export class CpuRobot {
     const what = {
       idle: 'waiting', wait: 'waiting', collect: 'collecting', depollinate: 'depollinating',
       score: 'shooting', flower: 'NECTAR → FLOWER', park: 'parking',
-      defend: { block: 'blocking your shot', ram: 'bodying you', reset: 'resetting', shadow: 'waiting outside your zone' }[this.task.mode] || 'defending',
+      defend: { block: 'blocking your shot', ram: 'bodying you', reset: 'backing off (pin count)' }[this.task.mode] || 'defending',
     }[this.task.type] || this.task.type;
+    if (this.clock < (this.cautionUntil || 0)) return `${this.role === 'defense' ? '🛡' : this.role === 'aggressive' ? '🔥' : ''} ${what} (easing off) · ${n}`.trim();
     if (this.role === 'defense') return `🛡 ${what}`;
     if (this.role === 'aggressive') return `🔥 ${what} · ${n}`;
     return `${what} · ${n}`;

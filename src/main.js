@@ -279,11 +279,12 @@ const referee = (() => {
   tag.scale.set(0.5, 0.125, 1); tag.position.y = 1.95; tag.renderOrder = 10; g.add(tag);
   scene.add(g);
 
-  let flagT = 0, cardT = 0, t = 0;
+  let flagT = 0, cardT = 0, warnT = 0, t = 0;
   return {
     group: g,
     call({ kind, alliance }) {
       if (kind === 'FOUL') { flagMat.color.setHex(alliance === 'RED' ? 0xe0262d : 0x2a6af0); flagT = 2.5; }
+      else if (kind === 'WARNING') { warnT = 1.6; } // verbal warning: just points at the robot, no flag
       else { cardMat.color.setHex(kind === 'RED' ? 0xd00000 : 0xffd400); cardT = 3.5; }
     },
     /** Stand outside the far-right corner of the field as seen from your driver station. */
@@ -294,9 +295,9 @@ const referee = (() => {
     },
     update(dt, watchX, watchZ, on) {
       t += dt;
-      flagT = Math.max(0, flagT - dt); cardT = Math.max(0, cardT - dt);
+      flagT = Math.max(0, flagT - dt); cardT = Math.max(0, cardT - dt); warnT = Math.max(0, warnT - dt);
       const k = 1 - Math.exp(-dt / 0.12);
-      right.rotation.z += ((flagT > 0 ? 2.7 : 0.12) - right.rotation.z) * k;
+      right.rotation.z += ((flagT > 0 ? 2.7 : warnT > 0 ? 1.5 : 0.12) - right.rotation.z) * k;
       left.rotation.z += ((cardT > 0 ? -2.9 : -0.12) - left.rotation.z) * k;
       flag.rotation.x = flagT > 0 ? Math.sin(t * 14) * 0.35 : 0;
       card.visible = cardT > 0;
@@ -1260,7 +1261,7 @@ function refCardsText() {
 }
 
 function onToast({ kind, text }) {
-  if (kind === 'foul') {
+  if (kind === 'foul' || kind === 'warn') {
     refUi.last.textContent = text.replace(/^🧑‍⚖️ /, '');
     refUi.last.classList.remove('flash'); void refUi.last.offsetWidth; refUi.last.classList.add('flash');
     refUi.cards.textContent = refCardsText();

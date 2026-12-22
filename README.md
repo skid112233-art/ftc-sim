@@ -105,18 +105,26 @@ Hit **🎲 Randomize** to roll a new lineup. By default, every new match gets a 
 A random lineup never repeats a robot: your partner is never also an opponent, and the two opponents are different robots.
 
 ### CPU referee
-The referee calls fouls as they happen:
-- possession limit (G407)
-- pieces launched out of the field (G405)
-- early NECTAR in a FLOWER (G410)
-- moving after the buzzer (G404)
-- pinning (MINOR for every 3 s)
-- contact with a robot in its own LOADING ZONE (MAJOR in the last 20 s)
-- AUTO interference
+The referee follows the official BIOBUZZ game manual. Most mistakes only get a **verbal warning**,
+which has no effect on the game. A foul is called only when the manual always calls one, or when
+the referee judges the play **strategic** (done on purpose to gain an advantage):
 
-Robots that keep fouling get a **yellow card**. A second yellow on the same robot is a **red card**,
-which disqualifies that alliance. You can turn the referee off, or make calls yourself, in the
-bottom-right panel.
+| Rule | Incidental | Strategic |
+|---|---|---|
+| G421 pinning (3-count) | MAJOR at 3 s, then another MAJOR every 3 s; the count ends after 3 s with the robots 2 ft apart | same |
+| G402 contact with an opponent on its side during AUTO | MAJOR (once per match) | MAJOR + yellow card |
+| G410 NECTAR in a FLOWER before the last 60 s | MAJOR per NECTAR | same |
+| G407 controlling more than 4 pieces | verbal warning | MAJOR + yellow card (6+ pieces, or 5+ for more than 3 s more than once) |
+| G404 moving after the end of TELEOP | verbal warning | MAJOR + yellow card (still moving after 3 s) |
+
+A third warning for the same rule in one match is judged strategic. Pieces that leave the field on
+a missed shot aren't a G405 violation. A robot with 5 fouls in a match gets a yellow card (G205,
+egregious). A second yellow on the same robot is a **red card**, which disqualifies that alliance.
+
+CPU robots count to 3 on pins and back off, but the aggressive ones sometimes hang on too long. After
+any call against them they play cleaner for a while.
+
+You can turn the referee off, or make calls yourself, in the bottom-right panel.
 
 ## Build from source
 

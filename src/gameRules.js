@@ -182,22 +182,30 @@ function basketDist(z, y) {
 export const otherAlliance = (a) => (a === 'RED' ? 'BLUE' : 'RED');
 const inRect = (x, z, r) => x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ;
 
-// CPU referee: when a robot earns a YELLOW CARD (see _refJudge)
-export const REF_CARD = {
-  MAJORS: 3,        // 3 MAJOR fouls in a match → YELLOW
-  FOULS: 6,         // …or 6 fouls of any kind
-  AFTER_YELLOW: 5,  // 5 more fouls after the YELLOW → second YELLOW = RED
+// Penalties and timing follow the official BIOBUZZ game manual (Section 10.6 / 11):
+//   VERBAL WARNING = no effect on the game · MINOR FOUL = 5 pts · MAJOR FOUL = 20 pts to the
+//   opponent · a 2nd YELLOW CARD = RED CARD. MOMENTARY ≈ under 3 s, CONTINUOUS ≈ over 10 s,
+//   REPEATED = more than once in a MATCH. STRATEGIC = done to gain an advantage (deliberate or
+//   reckless); accidents are never STRATEGIC, but several warnings for the same thing in one
+//   MATCH get a robot "additional scrutiny" (here: the 3rd one is judged STRATEGIC).
+export const RULES = {
+  MOMENTARY_S: 3,
+  CONTINUOUS_S: 10,
+  WARNINGS_BEFORE_STRATEGIC: 3,
+  // G421 PINS: 3-count; ends once robots are 2 ft apart (or either moved 2 ft from where the
+  // pin started) for more than 3 s; pauses meanwhile
+  PIN_COUNT_S: 3,
+  PIN_SEPARATE_M: 0.61,
+  PIN_END_S: 3,
+  // G205 egregious: a robot racking up this many fouls in one MATCH (e.g. pin after pin) is
+  // "deliberately violating a rule because the benefit outweighs the penalty" → YELLOW CARD
+  EGREGIOUS_FOULS: 5,
 };
 
-// Robot-contact foul tuning (see _robotContactFouls)
+// Robot-contact tuning (see _robotContactFouls)
 export const CONTACT = {
   TOUCH_MARGIN: 0.02, // m — bumpers this close count as touching
-  PIN_S: 3,           // s of pinning per MINOR foul
   PIN_SPEED: 0.15,    // m/s — a robot trying to drive but moving slower than this is stuck
-  PIN_RESET_S: 1.0,   // s apart before the pin count resets
-  REARM_S: 1.0,       // s apart before a new LOADING ZONE contact is a new foul
-  ZONE_REPEAT_S: 3,   // s of continuous zone contact per extra foul
-  ENDGAME_S: 20,      // s left in TELEOP when LOADING ZONE contact becomes MAJOR
 };
 
 function robotCorners(r) {
@@ -274,7 +282,7 @@ export class BioBuzzGame {
     this.robots = []; // every robot on the field (see addRobot)
     // CPU referee: calls every foul the rules detect and hands out cards.
     //   on = false → no fouls are called at all (free practice); manual calls still work.
-    this.ref = { on: true, tally: new Map() };
+    this.ref = { on: true, tally: new Map(), warnings: new Map(), carded: new Map() };
     this.onRefCall = () => {}; // ({ kind: 'FOUL'|'YELLOW'|'RED', alliance, rule, text }) — e.g. to animate a referee
 
     this.group = new THREE.Group();
@@ -387,9 +395,9 @@ export class BioBuzzGame {
     const blank = () => ({ auto: 0, teleop: 0, endgame: 0, foul: 0, yellow: 0, red: false, log: [] });
     this.scores = { RED: blank(), BLUE: blank() };
     this.flags = { final60: false };
-    if (this.ref) this.ref.tally = new Map();
+    if (this.ref) { this.ref.tally = new Map(); this.ref.warnings = new Map(); this.ref.carded = new Map(); }
     this.finalBreakdown = null;
-    for (const r of this.robots) Object.assign(r, { leaveScored: false, g404: false, overLimit: false, parkCredit: false, yellowCards: 0 });
+    for (const r of this.robots) Object.assign(r, { leaveScored: false, g404: false, g404T: 0, overLimit: false, overT: 0, overLong: 0, over6: false, g402: false, yellowCards: 0 });
     this._contacts = new Map();
   }
 
@@ -600,8 +608,7 @@ export class BioBuzzGame {
       BLUE: { park: 0, hive: 0, flower: 0, garden: 0, total: 0 },
     };
     for (const r of this.robots) {
-      // (parkCredit: an opponent fouled this robot in its LOADING ZONE during the endgame)
-      if (r.parkCredit || this._robotInRect(r, FIELD.ZONES[r.alliance].loading)) res[r.alliance].park += POINTS.PARK_END;
+      if (this._robotInRect(r, FIELD.ZONES[r.alliance].loading)) res[r.alliance].park += POINTS.PARK_END;
     }
 
     for (const h of Object.values(this.hives)) {
@@ -674,6 +681,43 @@ export class BioBuzzGame {
    * robot (optional) = which robot did it, so the CPU referee can card repeat offenders.
    * manual = called from the referee buttons (works even with the CPU referee off).
    */
+  /**
+   * The CPU referee sees a rule broken and applies the manual's penalty for it.
+   *   o.base      'WARNING' (most rules: VERBAL WARNING unless STRATEGIC) or 'MAJOR' (always a foul)
+   *   o.strategic whether the ref judges it STRATEGIC (o.why = what it saw)
+   *   o.card      STRATEGIC also gets a YELLOW CARD (once per rule per MATCH, as the manual says)
+   * A VERBAL WARNING changes nothing in the game, but repeat warnings for the same rule in one
+   * MATCH make the ref judge the next one STRATEGIC.
+   */
+  call(rule, robot, text, o = {}) {
+    if (!this.ref.on) return;
+    const al = robot.alliance;
+    let strategic = !!o.strategic, why = strategic ? o.why : '';
+    if (!strategic && o.base !== 'MAJOR' && !o.noScrutiny) {
+      let w = this.ref.warnings.get(robot.id);
+      if (!w) { w = {}; this.ref.warnings.set(robot.id, w); }
+      w[rule] = (w[rule] || 0) + 1;
+      if (w[rule] >= RULES.WARNINGS_BEFORE_STRATEGIC) {
+        w[rule] = 0; strategic = true;
+        why = `REPEATED after ${RULES.WARNINGS_BEFORE_STRATEGIC - 1} warnings`;
+      }
+    }
+    robot.refCalls = (robot.refCalls || 0) + 1; // CPU drive teams watch this and ease off
+    if (strategic || o.base === 'MAJOR') {
+      robot.refFouls = (robot.refFouls || 0) + 1;
+      this.foul(al, 'MAJOR', rule, why ? `${text} — STRATEGIC: ${why}` : text, robot);
+      if (strategic && o.card !== false) {
+        const done = (this.ref.carded.get(robot.id) || new Set());
+        this.ref.carded.set(robot.id, done);
+        if (!done.has(rule)) { done.add(rule); this.card(al, 'YELLOW', robot, `${rule} STRATEGIC`); }
+      }
+      return;
+    }
+    const n = this.ref.warnings.get(robot.id)?.[rule] || 0;
+    this.toast('warn', `🗣️ ${rule} VERBAL WARNING · ${robot.name} (${al}) — ${text} · no penalty${n ? ` (warning ${n})` : ''}`);
+    this.onRefCall({ kind: 'WARNING', alliance: al, rule, text });
+  }
+
   foul(committing, kind, rule, text, robot = null, manual = false) {
     if (!this.ref.on && !manual) return;
     const opp = otherAlliance(committing);
@@ -682,25 +726,16 @@ export class BioBuzzGame {
     this.scores[committing].log.push(`${rule} ${kind}`);
     this.toast('foul', `🧑‍⚖️ ${rule} ${kind} FOUL · ${committing} — ${text} (+${pts} ${opp})`);
     this.onRefCall({ kind: 'FOUL', alliance: committing, rule, text });
-    if (robot && this.ref.on) this._refJudge(robot, kind);
+    if (robot && this.ref.on) this._refJudge(robot);
   }
 
-  /**
-   * The CPU referee's judgment: a robot that keeps fouling gets a YELLOW CARD
-   * (3 MAJOR fouls, or 6 fouls of any kind, in one match). If it keeps it up
-   * (REF_CARD.AFTER_YELLOW more fouls) it gets a second YELLOW = RED CARD.
-   */
-  _refJudge(robot, kind) {
+  /** G205: a robot that keeps fouling all MATCH (RULES.EGREGIOUS_FOULS) gets a YELLOW CARD; doing it again → 2nd YELLOW = RED. */
+  _refJudge(robot) {
     let t = this.ref.tally.get(robot.id);
-    if (!t) { t = { minor: 0, major: 0, yellow: 0, since: 0 }; this.ref.tally.set(robot.id, t); }
-    if (kind === 'MAJOR') t.major++; else t.minor++;
-    if (t.yellow) t.since++;
-    if (!t.yellow && (t.major >= REF_CARD.MAJORS || t.major + t.minor >= REF_CARD.FOULS)) {
-      t.yellow = 1; t.since = 0;
-      this.card(robot.alliance, 'YELLOW', robot, `${robot.name} keeps fouling (${t.major} major, ${t.minor} minor)`);
-    } else if (t.yellow === 1 && t.since >= REF_CARD.AFTER_YELLOW) {
-      t.yellow = 2;
-      this.card(robot.alliance, 'YELLOW', robot, `${robot.name} kept fouling after its warning`);
+    if (!t) { t = { fouls: 0 }; this.ref.tally.set(robot.id, t); }
+    t.fouls++;
+    if (t.fouls % RULES.EGREGIOUS_FOULS === 0) {
+      this.card(robot.alliance, 'YELLOW', robot, `G205 egregious: ${robot.name} has ${t.fouls} fouls this match`);
     }
   }
 
@@ -832,11 +867,24 @@ export class BioBuzzGame {
     this._updateFlowerRings();
 
     for (const r of this.robots) {
-      // G407 — possession limit (fires each time count goes above the limit)
-      const over = r.hopper.length > CONFIG.POSSESSION_LIMIT;
+      // G407 — no more than 4 at a time. VERBAL WARNING; STRATEGIC (MAJOR + YELLOW) = holding 6+,
+      // or REPEATED greater-than-MOMENTARY control of 5+. Briefly having 5 isn't strategic.
+      const n = r.hopper.length, lim = CONFIG.POSSESSION_LIMIT;
+      const over = n > lim;
+      const live = this.phase === 'AUTO' || this.phase === 'TELEOP';
       if (over && !r.overLimit) {
-        this.foul(r.alliance, 'MINOR', 'G407', `${r.name} holding ${r.hopper.length} elements (limit ${CONFIG.POSSESSION_LIMIT})`, r);
+        r.overT = 0; r.overLongCounted = false;
+        this.call('G407', r, `${r.name}: controlling ${n} elements (limit ${lim})`, { strategic: n >= lim + 2, why: `controlling ${lim + 2}+`, noScrutiny: true });
+      } else if (over && live) {
+        r.overT += dt;
+        if (!r.overLongCounted && r.overT > RULES.MOMENTARY_S) {
+          r.overLongCounted = true;
+          r.overLong = (r.overLong || 0) + 1;
+          if (r.overLong >= 2) this.call('G407', r, `${r.name}: kept ${n} elements for more than ${RULES.MOMENTARY_S} s`, { strategic: true, why: 'REPEATED more-than-MOMENTARY control of 5+' });
+        }
+        if (n >= lim + 2 && !r.over6) { r.over6 = true; this.call('G407', r, `${r.name}: controlling ${n} elements (limit ${lim})`, { strategic: true, why: `controlling ${lim + 2}+` }); }
       }
+      if (!over) r.over6 = false;
       r.overLimit = over;
 
       // LEAVE (AUTO) — per robot
@@ -849,10 +897,13 @@ export class BioBuzzGame {
         }
       }
 
-      // G404 — motion after the buzzer
-      if (this.phase === 'POST' && this.postTime > 0.3 && !r.g404 && r.inputActive) {
-        r.g404 = true;
-        this.foul(r.alliance, 'MAJOR', 'G404', `${r.name} moved / ran mechanisms after the 0:00 buzzer`, r);
+      // G404 — motionless after the end of TELEOP (G403, the AUTO → TELEOP transition, can't
+      // happen here: robots are disabled then). VERBAL WARNING; STRATEGIC (MAJOR + YELLOW) if it
+      // keeps going past MOMENTARY.
+      if (this.phase === 'POST' && this.postTime > 0.3 && r.inputActive && r.g404 !== 2) {
+        r.g404T = (r.g404T || 0) + dt;
+        if (!r.g404) { r.g404 = 1; this.call('G404', r, `${r.name} had powered movement after the end of TELEOP`, { noScrutiny: true }); }
+        else if (r.g404T > RULES.MOMENTARY_S) { r.g404 = 2; this.call('G404', r, `${r.name} kept moving after the end of TELEOP`, { strategic: true, why: `still moving after ${RULES.MOMENTARY_S} s` }); }
       }
     }
 
@@ -879,53 +930,56 @@ export class BioBuzzGame {
     const live = this.phase === 'AUTO' || this.phase === 'TELEOP';
     if (!live) return;
     if (!this._contacts) this._contacts = new Map();
-    const endgame = this.phase === 'TELEOP' && this.timeLeft() <= CONTACT.ENDGAME_S;
 
-    for (const a of this.robots) {            // a = the robot being fouled
+    for (const a of this.robots) {            // a = the robot being pinned / interfered with
       for (const b of this.robots) {          // b = the robot committing
         if (a === b || a.alliance === b.alliance) continue;
         const key = `${a.id}>${b.id}`;
         let c = this._contacts.get(key);
-        if (!c) { c = { pinT: 0, apart: 99, zoneArmed: true, zoneT: 0, autoDone: false }; this._contacts.set(key, c); }
+        if (!c) { c = { pin: null }; this._contacts.set(key, c); }
         const touching = robotsTouching(a, b, CONTACT.TOUCH_MARGIN);
-        c.apart = touching ? 0 : c.apart + dt;
 
-        // --- PINNING --- (a is trying to drive AWAY from b — not shoving into it — but can't move)
-        if (touching && a.inputActive && a._speed < CONTACT.PIN_SPEED && !this._pushingInto(a, b) && this._trapped(a, b)) {
-          c.pinT += dt;
-          if (c.pinT >= CONTACT.PIN_S) {
-            c.pinT -= CONTACT.PIN_S;
-            this.foul(b.alliance, 'MINOR', 'PINNING', `${b.name} pinned ${a.name} for ${CONTACT.PIN_S} s`, b);
-          }
-        } else if (c.apart > CONTACT.PIN_RESET_S) {
-          c.pinT = 0;
-        }
-
-        // --- LOADING ZONE contact ---
-        if (c.apart > CONTACT.REARM_S) { c.zoneArmed = true; c.zoneT = 0; }
-        if (touching && this._robotTouchesRect(a, FIELD.ZONES[a.alliance].loading)) {
-          c.zoneT += dt;
-          if (c.zoneArmed || c.zoneT > CONTACT.ZONE_REPEAT_S) {
-            c.zoneArmed = false; c.zoneT = 0;
-            if (endgame) {
-              this.foul(b.alliance, 'MAJOR', 'ZONE CONTACT', `${b.name} hit ${a.name} in its LOADING ZONE during the endgame — ${a.name} counts as parked`, b);
-              a.parkCredit = true;
-            } else {
-              this.foul(b.alliance, 'MINOR', 'ZONE CONTACT', `${b.name} touched ${a.name} inside its LOADING ZONE`, b);
+        // --- G421 PINNING: 3-count. MAJOR FOUL per instance + another MAJOR every 3 s it isn't
+        // corrected. (a is trying to drive AWAY from b — not shoving into it — but can't move.)
+        const pinning = touching && a.inputActive && a._speed < CONTACT.PIN_SPEED && !this._pushingInto(a, b) && this._trapped(a, b);
+        if (pinning && !c.pin) c.pin = { count: 0, fouls: 0, sepT: 0, movedT: 0, ax: a.pos.x, az: a.pos.z, bx: b.pos.x, bz: b.pos.z };
+        const p = c.pin;
+        if (p) {
+          // the count pauses while they're 2 ft apart (or one has moved 2 ft away from where the
+          // pin started) and ends once that has lasted more than 3 s, or if the pinner gets pinned
+          const gap = Math.hypot(a.pos.x - b.pos.x, a.pos.z - b.pos.z) - (a.halfX + b.halfX); // bumper-to-bumper, roughly
+          const moved = Math.hypot(a.pos.x - p.ax, a.pos.z - p.az) >= RULES.PIN_SEPARATE_M || Math.hypot(b.pos.x - p.bx, b.pos.z - p.bz) >= RULES.PIN_SEPARATE_M;
+          p.sepT = gap >= RULES.PIN_SEPARATE_M ? p.sepT + dt : 0;
+          p.movedT = moved ? p.movedT + dt : 0;
+          const reverse = this._contacts.get(`${b.id}>${a.id}`);
+          if (p.sepT > RULES.PIN_END_S || p.movedT > RULES.PIN_END_S || (reverse?.pin && reverse.pin.count > 0.5)) c.pin = null;
+          else if (pinning && gap < RULES.PIN_SEPARATE_M && !moved) {
+            p.count += dt;
+            if (p.count >= RULES.PIN_COUNT_S * (p.fouls + 1)) {
+              p.fouls++;
+              this.call('G421', b, p.fouls === 1 ? `${b.name} pinned ${a.name} for ${RULES.PIN_COUNT_S} s` : `${b.name} still pinning ${a.name} (${Math.round(p.count)} s)`, { base: 'MAJOR' });
             }
           }
         }
 
-        // --- AUTO interference: on the fouled robot's half ---
-        if (this.phase === 'AUTO' && touching && !c.autoDone) {
+        // --- G402 AUTO interference: contacting an opponent on ITS side of the field in AUTO.
+        // MAJOR FOUL per MATCH; + YELLOW CARD if STRATEGIC (drove deep over and into them).
+        if (this.phase === 'AUTO' && touching && !b.g402) {
           const aSide = a.alliance === 'RED' ? -1 : 1;
           if (Math.sign(b.pos.x) === aSide) {
-            c.autoDone = true;
-            this.foul(b.alliance, 'MAJOR', 'AUTO INTERFERENCE', `${b.name} hit ${a.name} on the ${a.alliance} half during AUTO`, b);
+            b.g402 = true;
+            const strategic = Math.abs(b.pos.x) > 0.3 && b.inputActive && this._pushingInto(b, a);
+            this.call('G402', b, `${b.name} contacted ${a.name} on the ${a.alliance} side during AUTO`, { base: 'MAJOR', strategic, why: 'drove deep onto their side and into them' });
           }
         }
       }
     }
+  }
+
+  /** The G421 pin count robot pinner has on robot victim right now: { active, count, fouls }. */
+  pinState(victim, pinner) {
+    const p = this._contacts?.get(`${victim.id}>${pinner.id}`)?.pin;
+    return p ? { active: true, count: p.count, fouls: p.fouls } : { active: false, count: 0, fouls: 0 };
   }
 
   /** Is robot a driving into robot b? (uses a.driveDir, the direction its driver/AI is commanding) */
@@ -1031,7 +1085,10 @@ export class BioBuzzGame {
   _goOut(p) {
     p.state = 'out';
     if (p.launched && p.lastAlliance) {
-      this.foul(p.lastAlliance, 'MAJOR', 'G405', `${p.type} launched outside the field perimeter`, this._robotById(p.lastRobot));
+      // G405 only covers DELIBERATE ejections. Pieces that leave during scoring attempts or
+      // robot-to-robot interaction aren't violations — and that's how every launch here goes.
+      const r = this._robotById(p.lastRobot);
+      this.toast('info', `${r ? `${r.name}'s ` : ''}${p.type} left the field (missed shot — not a G405 violation)`);
     } else {
       this.toast('info', `${p.type} left the field`);
     }
@@ -1279,7 +1336,10 @@ export class BioBuzzGame {
     f.stack.push(p);
     this._updateFlower(f, 0);
     if (p.type === 'NECTAR' && p.lastAlliance && !this.flowersOpen()) {
-      this.foul(p.lastAlliance, 'MAJOR', 'G410', 'NECTAR entered a FLOWER before the final 60 s of TELEOP', this._robotById(p.lastRobot));
+      // G410: MAJOR FOUL per NECTAR, no warning step in the manual
+      const r = this._robotById(p.lastRobot);
+      if (r) this.call('G410', r, `${r.name}'s NECTAR entered a FLOWER before the last 60 s`, { base: 'MAJOR' });
+      else this.foul(p.lastAlliance, 'MAJOR', 'G410', 'NECTAR entered a FLOWER before the last 60 s');
     } else if (this._isPlayerPiece(p)) {
       this.toast('score', `${p.type} into FLOWER (${this._qualifying(f).length}/${FIELD.FLOWER_QUALIFY_MAX} qualifying) — scored at match end`);
     }
