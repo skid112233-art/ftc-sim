@@ -390,6 +390,10 @@ function buildMechanisms() {
   turret.name = 'turret';
   turret.add(slide);
   root.add(turret);
+  // the real exit point on Sparky Jr's turret (used when the turret is on)
+  const turretTip = new THREE.Object3D();
+  turretTip.position.set(CONFIG.TURRET.TIP.FORWARD_M, CONFIG.TURRET.TIP.HEIGHT_M, 0);
+  turret.add(turretTip);
 
   // ---- Hopper (4-piece bin) ----
   const hopper = new THREE.Mesh(
@@ -433,7 +437,10 @@ function buildMechanisms() {
       flySpin.rotation.z -= flywheel * dt;
     },
     kick() { state.kick = 1; },
-    tipWorld(out = new THREE.Vector3()) { return wrist.localToWorld(out.copy(TIP)); },
+    tipWorld(out = new THREE.Vector3()) {
+      if (CONFIG.TURRET.ENABLED) return turretTip.getWorldPosition(out);
+      return wrist.localToWorld(out.copy(TIP));
+    },
     dirWorld(out = new THREE.Vector3()) {
       const q = wrist.getWorldQuaternion(new THREE.Quaternion());
       return out.set(1, 0, 0).applyQuaternion(q).normalize();
@@ -640,6 +647,7 @@ const robot = {
   slideH: 0, slideV: 0,
   pitchDeg: CONFIG.LAUNCH_PITCH_DEG,
   turretYaw: 0, turretNudge: 0,      // turret angle from straight ahead (CCW +), manual offset
+  trim: 0,                          // auto aim: shorter (−) / longer (+) than the opening (m)
   power: CONFIG.LAUNCH_SPEED,
   cooldown: 0,
   fieldCentric: false,
@@ -720,8 +728,14 @@ function handleActions(inp) {
     const text = ['0.0', 'Math.PI / 2', 'Math.PI', '3 * Math.PI / 2'][quarter];
     onToast({ kind: 'info', text: `CAD rotation = ${text} → copy into ROBOT_ROTATION_Y_OFFSET in src/controls.js` });
   }
-  if (inp.powerUp) robot.power = Math.min(9, robot.power + 0.25);
-  if (inp.powerDown) robot.power = Math.max(2, robot.power - 0.25);
+  if (autoArcOn()) {
+    const T = CONFIG.TURRET;
+    if (inp.powerUp) robot.trim = Math.min(T.TRIM_MAX_M, robot.trim + T.TRIM_STEP_M);
+    if (inp.powerDown) robot.trim = Math.max(-T.TRIM_MAX_M, robot.trim - T.TRIM_STEP_M);
+  } else {
+    if (inp.powerUp) robot.power = Math.min(9, robot.power + 0.25);
+    if (inp.powerDown) robot.power = Math.max(2, robot.power - 0.25);
+  }
 }
 
 // --------------------------- Robot motion -----------------------------------
@@ -755,6 +769,81 @@ function updateTurret(dt, inp, enabled) {
   mech.setTurret(turretAxis.x, turretAxis.z, robot.turretYaw);
   // the CAD turret faces CAD +X at rest; the chassis CAD is turned by ROBOT_ROTATION_Y_OFFSET
   if (turretNode) turretNode.rotation.y = robot.turretYaw - CONFIG.ROBOT_ROTATION_Y_OFFSET;
+}
+
+// -----------------------------------------------------------------------------
+//  Auto aim (turret, fixed hood): the hood is locked at CONFIG.TURRET.HOOD_DEG, so only
+//  the flywheel speed changes. Pick the speed that drops the ball into your HIVE opening
+//  from the launcher tip; your driving speed is made up for, so the ball still lands while
+//  you move. robotState.autoShot = the ball's velocity over the ground (what the
+//  trajectory line shows); null-ish autoBlocked = no clean shot from here.
+// -----------------------------------------------------------------------------
+const autoArcOn = () => CONFIG.TURRET.ENABLED && CONFIG.TURRET.AUTO_ARC;
+const AIR_DRAG = 0.05; // the piece physics slows flying balls by e^(-0.05 t) sideways
+
+/** Ground velocity for a ball from p0 at a fixed launch angle (relative to the robot,
+ *  which moves at w) to land at (tx, ty, tz) on the way down; null if out of reach. */
+function fixedAngleShot(p0, tx, ty, tz, theta, w) {
+  const g = 9.81, dx = tx - p0.x, dz = tz - p0.z, dy = ty - p0.y;
+  const sin = Math.sin(theta), cos = Math.cos(theta);
+  const flight = (s) => { const vy = s * sin, disc = vy * vy - 2 * g * dy; return disc < 0 ? null : (vy + Math.sqrt(disc)) / g; };
+  const groundH = (t) => (AIR_DRAG * 1) / (1 - Math.exp(-AIR_DRAG * t)); // × distance = needed ground speed
+  // mismatch between the sideways speed we need and what the hood angle gives at speed s
+  const miss = (s) => {
+    const t = flight(s);
+    if (t === null) return null;
+    const k = groundH(t);
+    return Math.hypot(dx * k - w.x, dz * k - w.z) - s * cos;
+  };
+  let lo = Math.sqrt(Math.max(0, 2 * g * dy)) / sin + 1e-4, hi = 15;
+  const mlo = miss(lo);
+  if (mlo === null || mlo < 0) return null;   // too close: even the slowest shot that reaches the height overshoots
+  if (miss(hi) > 0) return null;              // too far
+  for (let i = 0; i < 40; i++) { const mid = (lo + hi) / 2; if (miss(mid) > 0) lo = mid; else hi = mid; }
+  const s = (lo + hi) / 2, t = flight(s), k = groundH(t);
+  return new THREE.Vector3(dx * k, s * sin, dz * k);
+}
+
+const autoCache = { key: '', v: null, clear: null };
+function solveAutoArc() {
+  const tip = mech.tipWorld(new THREE.Vector3());
+  const aim = game.hiveAim(ALLIANCE);
+  const theta = CONFIG.TURRET.HOOD_DEG * DEG;
+  // only search again when something that matters changed (the check replays physics)
+  const key = [tip.x, tip.y, tip.z, worldVel.x, worldVel.z].map((n) => Math.round(n * 100)).join(',') + `|${robot.trim.toFixed(2)}|${aim.up}|${ALLIANCE}`;
+  if (key !== autoCache.key) {
+    autoCache.key = key;
+    const solve = (ax, depth) => {
+      const tz0 = aim.z - aim.dirZ * depth, tx0 = ax - aim.dirX * depth;
+      const dx = tx0 - tip.x, dz = tz0 - tip.z, d = Math.hypot(dx, dz) || 1;
+      return fixedAngleShot(tip, tx0 + (dx / d) * robot.trim, aim.y, tz0 + (dz / d) * robot.trim, theta, worldVel);
+    };
+    let best = solve(aim.x, 0);
+    let clear = best && (robot.trim ? true : game.shotClears(ALLIANCE, tip, best));
+    if (!clear && !robot.trim) {
+      // that would clip a basket lip / the frame (or can't reach): try other spots in the opening
+      const lo = Math.min(aim.xMin, aim.xMax) + 0.07, hi = Math.max(aim.xMin, aim.xMax) - 0.07;
+      const shifts = [0, 0.08, -0.08, 0.16, -0.16].filter((dx) => aim.x + dx >= lo && aim.x + dx <= hi);
+      search: for (const depth of [0, 0.05, -0.04, 0.1]) {
+        for (const dx of shifts) {
+          const w = solve(aim.x + dx, depth);
+          if (w && game.shotClears(ALLIANCE, tip, w)) { best = w; clear = true; break search; }
+        }
+      }
+    }
+    autoCache.v = best;
+    autoCache.clear = !!clear;
+  }
+  robot.pitchDeg = CONFIG.TURRET.HOOD_DEG;
+  if (!autoCache.v) { // out of reach: show a plain 65° shot at the current speed
+    robotState.autoShot = null;
+    robotState.autoBlocked = true;
+    return;
+  }
+  const v = autoCache.v.clone();
+  robotState.autoShot = v;
+  robotState.autoBlocked = !autoCache.clear;
+  robot.power = v.clone().sub(worldVel).length(); // flywheel speed (relative to the robot)
 }
 
 function syncRobotTransform() {
@@ -811,9 +900,20 @@ function updateRobot(dt, inp) {
   }
 
   // ---- Wrist / launcher ----
-  if (inp.wristUp) robot.pitchDeg = Math.min(80, robot.pitchDeg + 45 * dt);
-  if (inp.wristDown) robot.pitchDeg = Math.max(5, robot.pitchDeg - 45 * dt);
   const dropMode = robot.slideH / CONFIG.SLIDE_MAX_HEIGHT >= CONFIG.DROP_MODE_SLIDE_FRACTION;
+  if (CONFIG.TURRET.ENABLED) {
+    // fixed hood: D-pad ↑/↓ = shorter / longer (auto aim) — the angle never changes
+    robot.pitchDeg = CONFIG.TURRET.HOOD_DEG;
+    if (autoArcOn()) {
+      const T = CONFIG.TURRET;
+      if (inp.wristUp) robot.trim = Math.min(T.TRIM_MAX_M, robot.trim + 0.25 * dt);
+      if (inp.wristDown) robot.trim = Math.max(-T.TRIM_MAX_M, robot.trim - 0.25 * dt);
+    }
+  } else {
+    if (inp.wristUp) robot.pitchDeg = Math.min(80, robot.pitchDeg + 45 * dt);
+    if (inp.wristDown) robot.pitchDeg = Math.max(5, robot.pitchDeg - 45 * dt);
+  }
+  if (dropMode || !autoArcOn()) { robotState.autoShot = null; robotState.autoBlocked = false; }
   const pitchTarget = (dropMode ? CONFIG.DROP_PITCH_DEG : robot.pitchDeg) * DEG;
 
   const intakeOn = enabled && inp.intake;
@@ -827,6 +927,8 @@ function updateRobot(dt, inp) {
     flywheel: robotState.hopper.length ? (dropMode ? 8 : 40) : 4,
   });
   robotGroup.updateMatrixWorld(true);
+  // auto arc: solved here, from where the launcher is right now (after the turret turned)
+  if (autoArcOn() && !dropMode) solveAutoArc(); // sets robot.pitchDeg / robot.power / robotState.autoShot
 
   // Hold R to keep firing: a fresh press fires at once, then one piece per LAUNCH_INTERVAL while held.
   robot.cooldown = inp.launch ? 0 : Math.max(0, robot.cooldown - dt);
@@ -834,7 +936,8 @@ function updateRobot(dt, inp) {
   if ((inp.launch || inp.launchHeld) && enabled && robot.cooldown <= 0 && robotState.hopper.length) {
     const tip = mech.tipWorld();
     // 🎯 accuracy slider: random error on your shot (the trajectory line shows the ideal one)
-    const v = scatterShot(mech.dirWorld().multiplyScalar(launchSpeed), 1 - CONFIG.ACCURACY.PLAYER).add(worldVel);
+    const base = robotState.autoShot ? robotState.autoShot.clone().sub(worldVel) : mech.dirWorld().multiplyScalar(launchSpeed);
+    const v = scatterShot(base, 1 - CONFIG.ACCURACY.PLAYER).add(worldVel);
     game.launchHeld(robotState, tip, v);
     robot.cooldown = CONFIG.LAUNCH_INTERVAL;
     mech.kick();
@@ -902,7 +1005,8 @@ function updateTrajectory() {
   trajLine.visible = robotState.hopper.length > 0;
   if (!trajLine.visible) return;
   const p0 = mech.tipWorld(new THREE.Vector3());
-  const v0 = mech.dirWorld(new THREE.Vector3()).multiplyScalar(robotState.launchSpeed).add(worldVel);
+  const v0 = robotState.autoShot ? robotState.autoShot.clone()
+    : mech.dirWorld(new THREE.Vector3()).multiplyScalar(robotState.launchSpeed).add(worldVel);
   const arr = trajGeo.attributes.position.array;
   let last = p0.clone();
   for (let i = 0; i < TRAJ_N; i++) {
@@ -1191,7 +1295,11 @@ function updateHud(dt, inp) {
   hud.slidePct.textContent = `${pct}%`;
   hud.launcher.textContent = robotState.dropMode
     ? `FLOWER DROP · ${CONFIG.DROP_SPEED} m/s`
-    : `LAUNCH · ${robot.pitchDeg.toFixed(0)}° · ${robot.power.toFixed(2)} m/s` +
+    : autoArcOn()
+      ? (robotState.autoBlocked ? '⚠ NO CLEAN SHOT — move · ' : '') + `AUTO · ${CONFIG.TURRET.HOOD_DEG}° · ${robot.power.toFixed(1)} m/s` +
+        `${Math.abs(robot.trim) > 0.005 ? ` · ${robot.trim > 0 ? '+' : ''}${robot.trim.toFixed(2)} m` : ''}` +
+        `${Math.round(robot.turretNudge / DEG) ? ` · 🎯 ${robot.turretNudge > 0 ? '+' : ''}${Math.round(robot.turretNudge / DEG)}°` : ''}`
+      : `LAUNCH · ${robot.pitchDeg.toFixed(0)}° · ${robot.power.toFixed(2)} m/s` +
       (CONFIG.TURRET.ENABLED ? ` · 🎯${Math.round(robot.turretNudge / DEG) ? ` ${robot.turretNudge > 0 ? '+' : ''}${Math.round(robot.turretNudge / DEG)}°` : ''}` : '');
   hud.cam.textContent = cameraMode === 'DRIVER' ? `Driver Stn · ${viewSide} ${CONFIG.DRIVER_VIEW_PITCH_DEG}°` : '3rd-Person Follow';
   hud.depol.textContent = robotState.depollinating ? 'DEPLOYED ↓ depollinating' : 'STOWED';

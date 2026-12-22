@@ -868,7 +868,7 @@ export class CpuRobot {
  * Launch velocity from p0 so the piece peaks at apexY and then comes DOWN
  * through (tx, ty, tz) — falling pieces are what the HIVE cells catch.
  */
-function ballistic(p0, tx, ty, tz, apexY) {
+export function ballistic(p0, tx, ty, tz, apexY) {
   const dx = tx - p0.x, dz = tz - p0.z;
   const d = Math.hypot(dx, dz) || 1;
   const up = Math.max(0.05, apexY - p0.y);

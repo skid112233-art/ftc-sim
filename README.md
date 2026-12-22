@@ -55,7 +55,7 @@ standard gamepad support.
 
 Press **A** (or **Enter**) to start a match: 0:30 AUTO, a short transition, then 2:00 TELEOP.
 Every robot starts the match preloaded with 4 POLLEN (the max) (`PRELOAD_POLLEN` in `src/controls.js`, 0 to turn off).
-Your robot, Sparky Jr, is a turret bot: its shooter spins on the turntable and auto-aims at your HIVE opening wherever you drive, so you only set the angle and power. Nudge it with the D-pad (`CONFIG.TURRET` in `src/controls.js`).
+Your robot, Sparky Jr, is a turret bot with a fixed 65° hood: the turret spins to face your HIVE opening and the flywheel speed is set for you, so shots drop in from wherever you are, even while driving. Hold R to fire. D-pad ←/→ nudges the turret, D-pad ↑/↓ makes shots longer/shorter, and the HUD warns **NO CLEAN SHOT** when you're too close (inside about 1 m) to clear the basket lip (`CONFIG.TURRET` in `src/controls.js`).
 The **🎯 Shot accuracy** sliders (bottom-right) set how often shots go where they're aimed: one for you (100% = never misses) and one for each CPU robot (75% = its normal skill, 0% = wild). A 🔴/🔵 dot shows which robots are playing and on which alliance. Your settings are remembered.
 The HIVE is open underneath between its two short ends, so you can drive straight under it to the other side (CPU robots still go around).
 The left panel lists every button. The basics:
@@ -70,7 +70,8 @@ The left panel lists every button. The basics:
 | L + ZR | LB + RT | B | Spit pieces back out |
 | Y / X | X / Y | ↑ / ↓ | Raise / lower slide |
 | D-pad ← / → | D-pad ← / → | , / . | Nudge the turret (it auto-aims at your HIVE) |
-| L-stick / R-stick click | L-stick / R-stick click | - / = | Launcher power down / up |
+| D-pad ↑ / ↓ | D-pad ↑ / ↓ | ] / [ | Shots longer / shorter |
+| L-stick / R-stick click | L-stick / R-stick click | - / = | Shots shorter / longer (one step) |
 | Minus | View / Back | G | Robot-centric ↔ field-centric drive |
 | Plus | Menu / Start | 0 | Reset robot pose |
 | A | A | Enter | Start / reset the match |

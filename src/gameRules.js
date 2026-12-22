@@ -1094,7 +1094,10 @@ export class BioBuzzGame {
     const inSpan = lx > HIVE.X_MIN + r * 0.5 && lx < HIVE.X_MAX - r * 0.5;
     if (isUp && edge === HIVE.MOUTH_EDGE && inSpan) {
       // in front of / passing through the opening
-      if (d < 0 && h.cells[i].pieces.length < FIELD.CELL_CAPACITY) this._captureHive(p, h);
+      if (d < 0 && h.cells[i].pieces.length < FIELD.CELL_CAPACITY) {
+        if (p.dry) { p.state = 'hive'; p.into = h; } // shotClears() test ball: no scoring
+        else this._captureHive(p, h);
+      }
       return d < 0;
     }
     // past an end plate (but inside the cross-section) → bounce off the end
@@ -1118,6 +1121,32 @@ export class BioBuzzGame {
       p.vel.x -= k * vn * nx; p.vel.y -= k * vn * ny; p.vel.z -= k * vn * nz;
     }
     return true;
+  }
+
+  /**
+   * Auto-aim check: would a POLLEN launched from p0 with velocity v drop into alliance
+   * al's UP basket without touching a basket wall or the HIVE frame on the way?
+   */
+  shotClears(al, p0, v, stepDt = 1 / 120) {
+    // Replays the real piece physics (same step, drag and HIVE/frame collisions) with a
+    // test ball, so the prediction matches what the shot will actually do.
+    const spec = PIECE_SPECS.POLLEN;
+    const t = { dry: true, state: 'free', radius: spec.radius, restitution: spec.restitution, ignoreHive: 0,
+      pos: p0.clone(), vel: v.clone(), into: null };
+    const before = new THREE.Vector3();
+    for (let k = 0; k < 2.5 / stepDt; k++) {
+      t.vel.y -= 9.81 * stepDt;
+      t.pos.addScaledVector(t.vel, stepDt);
+      if (t.pos.y < t.radius) return false;
+      const fr = Math.exp(-0.05 * stepDt);
+      t.vel.x *= fr; t.vel.z *= fr;
+      before.copy(t.vel);
+      const saved = t.pos.clone();
+      this._collideHivesAndFrame(t, stepDt);
+      if (t.state === 'hive') return t.into === this.hives[al];
+      if (!t.pos.equals(saved) || !t.vel.equals(before)) return false; // touched a basket wall or the frame
+    }
+    return false;
   }
 
   /** Where to shoot: a point just inside the opening of alliance al's UP basket, and

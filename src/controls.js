@@ -122,6 +122,13 @@ export const CONFIG = {
     SPEED_DEG: 300,        // max slew speed, degrees per second
     NUDGE_DEG_PER_S: 40,   // D-pad ←/→ held: manual offset speed
     NUDGE_MAX_DEG: 45,     // largest manual offset
+    // Sparky Jr's hood is fixed: balls always leave at HOOD_DEG. With AUTO_ARC the flywheel
+    // speed is set for you so the ball drops into the opening from wherever you are (and it
+    // makes up for your driving). D-pad ↑/↓ or the stick clicks (- / =) = shorter / longer.
+    HOOD_DEG: 65,
+    AUTO_ARC: true,
+    TIP: { FORWARD_M: 0.1, HEIGHT_M: 0.33 }, // where balls leave: just ahead of the turret axis, at Sparky Jr's flywheels
+    TRIM_STEP_M: 0.05, TRIM_MAX_M: 0.4,
   },
 
   // ---------- Gamepad button indices (W3C "standard" mapping) ----------
