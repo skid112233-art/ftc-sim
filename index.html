@@ -113,6 +113,11 @@
       details.ref-manual { margin-top: 8px; pointer-events: auto; }
       details.ref-manual summary { cursor: pointer; color: var(--dim); font-size: 11px; }
 
+      /* ---------- Shot accuracy sliders ---------- */
+      .acc-row { display: grid; grid-template-columns: 104px 1fr 38px; gap: 8px; align-items: center; font-size: 12px; margin-top: 4px; pointer-events: auto; }
+      .acc-row input { width: 100%; accent-color: #f5c518; }
+      .acc-row b { text-align: right; font-variant-numeric: tabular-nums; }
+
       /* ---------- LINEUP panel (L) ---------- */
       #lineupBtn { width: 100%; margin-top: 6px; background: #5b3fd0; }
       #lineupPanel { left: 50%; top: 50%; transform: translate(-50%, -50%); width: 430px; z-index: 20; pointer-events: auto;
@@ -199,6 +204,9 @@
       <h2>MATCH MODE</h2>
       <button id="modeBtn">Mode: FULL MATCH</button>
       <button id="lineupBtn">👥 LINEUP · alliance & robots (L)</button>
+      <h2 style="margin-top:10px">🎯 SHOT ACCURACY</h2>
+      <div class="acc-row"><span>Sparky Jr (you)</span><input id="accPlayer" type="range" min="0" max="100" step="5"><b id="accPlayerVal"></b></div>
+      <div class="acc-row"><span>CPU robots</span><input id="accCpu" type="range" min="0" max="100" step="5"><b id="accCpuVal"></b></div>
       <h2 style="margin-top:10px">🧑‍⚖️ CPU REFEREE</h2>
       <button id="refToggle">CPU referee: ON — calling fouls & cards</button>
       <div id="refLast" class="ref-last">Watching the match… no calls yet.</div>

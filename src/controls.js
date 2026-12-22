@@ -106,6 +106,13 @@ export const CONFIG = {
   DROP_PITCH_DEG: -15,           // wrist angle in DROP mode
   LAUNCH_INTERVAL: 0.1,          // hold R: one piece every 0.1 s (a tap always fires instantly)
 
+  // ---------- Shot accuracy (the 🎯 sliders change these live; your choice is remembered) ----------
+  // 1.0 = never misses · 0 = wild. CPU 0.75 = each robot's normal skill-based aim.
+  ACCURACY: { PLAYER: 1.0, CPU: 0.75 },
+  // At 0% a shot scatters this much (1 standard deviation), shrinking to nothing at 100%
+  // (for CPU robots: at 75%, where their own skill-based aim error takes over).
+  SPREAD_AT_ZERO: { YAW_DEG: 7, PITCH_DEG: 5, SPEED_PCT: 6 },
+
   // ---------- Turret (Sparky Jr's shooter spins on a turntable) ----------
   // The turret auto-aims at your HIVE opening wherever you drive; D-pad ←/→ nudges it.
   TURRET: {
@@ -470,3 +477,20 @@ export function mecanumDrive({ forward, strafe, turn }, heading, fieldCentric) {
     wheels: { fl, fr, bl, br },
   };
 }
+
+// -----------------------------------------------------------------------------
+//  Shot scatter: twist a launch velocity randomly left/right and up/down and change
+//  its speed a little. miss = 0 → untouched, 1 → CONFIG.SPREAD_AT_ZERO (1 SD).
+// -----------------------------------------------------------------------------
+const gaussRand = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
+export function scatterShot(v, miss) {
+  miss = Math.max(0, Math.min(1, miss));
+  if (miss <= 0) return v;
+  const S = CONFIG.SPREAD_AT_ZERO, D = Math.PI / 180;
+  const up = v.clone().set(0, 1, 0);
+  const side = v.clone().cross(up);
+  v.applyAxisAngle(up, gaussRand() * S.YAW_DEG * miss * D);
+  if (side.lengthSq() > 1e-6) v.applyAxisAngle(side.normalize(), gaussRand() * S.PITCH_DEG * miss * D);
+  return v.multiplyScalar(1 + gaussRand() * (S.SPEED_PCT / 100) * miss);
+}
+

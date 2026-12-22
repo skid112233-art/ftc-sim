@@ -8,7 +8,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { CONFIG, DriverInput, mecanumDrive, smoothFactor } from './controls.js';
+import { CONFIG, DriverInput, mecanumDrive, smoothFactor, scatterShot } from './controls.js';
 import { BioBuzzGame, FIELD, HIVE, otherAlliance } from './gameRules.js';
 import { CpuSquad } from './cpuBots.js';
 import { ROLES, ROLE_LABEL, loadLineupPrefs, saveLineupPrefs, randomLineup, toRoster, describeLineup } from './lineup.js';
@@ -832,7 +832,8 @@ function updateRobot(dt, inp) {
   const launchSpeed = dropMode ? CONFIG.DROP_SPEED : robot.power;
   if ((inp.launch || inp.launchHeld) && enabled && robot.cooldown <= 0 && robotState.hopper.length) {
     const tip = mech.tipWorld();
-    const v = mech.dirWorld().multiplyScalar(launchSpeed).add(worldVel);
+    // 🎯 accuracy slider: random error on your shot (the trajectory line shows the ideal one)
+    const v = scatterShot(mech.dirWorld().multiplyScalar(launchSpeed), 1 - CONFIG.ACCURACY.PLAYER).add(worldVel);
     game.launchHeld(robotState, tip, v);
     robot.cooldown = CONFIG.LAUNCH_INTERVAL;
     mech.kick();
@@ -1006,6 +1007,24 @@ function toggleLineupPanel(show = lu.panel.hidden) {
 }
 fillLineupForm();
 $('lineupBtn').addEventListener('click', () => toggleLineupPanel(true));
+
+// 🎯 Shot accuracy sliders (remembered between launches)
+(() => {
+  const KEY = 'ftcsim.accuracy.v1';
+  try { Object.assign(CONFIG.ACCURACY, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* ignore */ }
+  for (const [id, k] of [['accPlayer', 'PLAYER'], ['accCpu', 'CPU']]) {
+    const el = $(id), out = $(id + 'Val');
+    const show = () => { out.textContent = `${el.value}%`; };
+    el.value = Math.round(CONFIG.ACCURACY[k] * 100);
+    show();
+    el.addEventListener('input', () => {
+      CONFIG.ACCURACY[k] = el.value / 100;
+      show();
+      try { localStorage.setItem(KEY, JSON.stringify(CONFIG.ACCURACY)); } catch { /* ignore */ }
+    });
+    el.addEventListener('change', () => el.blur()); // let go → the keyboard drives the robot again
+  }
+})();
 $('luClose').addEventListener('click', () => toggleLineupPanel(false));
 $('luApply').addEventListener('click', () => { applyLineup(readLineupForm()); toggleLineupPanel(false); });
 $('luRandom').addEventListener('click', () => { applyLineup(randomLineup(), '🎲 Random lineup'); });
