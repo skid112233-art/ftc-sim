@@ -68,7 +68,7 @@ export function saveLineupPrefs(prefs) {
 export function toRoster(lineup) {
   const entry = (slotSpec, team, slot) => {
     const c = CONFIG.CPU_CATALOG[slotSpec.robot];
-    return { name: slotSpec.robot, team, slot, skill: c.skill, rotationY: c.rotationY, model: c.model, role: slotSpec.role || c.role };
+    return { name: slotSpec.robot, kind: slotSpec.robot, team, slot, skill: c.skill, rotationY: c.rotationY, model: c.model, role: slotSpec.role || c.role };
   };
   const roster = [
     entry(lineup.partner, 'partner', 1),

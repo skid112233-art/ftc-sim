@@ -107,8 +107,9 @@ export const CONFIG = {
   LAUNCH_INTERVAL: 0.1,          // hold R: one piece every 0.1 s (a tap always fires instantly)
 
   // ---------- Shot accuracy (the 🎯 sliders change these live; your choice is remembered) ----------
-  // 1.0 = never misses · 0 = wild. CPU 0.75 = each robot's normal skill-based aim.
-  ACCURACY: { PLAYER: 1.0, CPU: 0.75 },
+  // 1.0 = never misses · 0 = wild. A CPU robot at 0.75 = its normal skill-based aim.
+  // CPU: one value per robot in CPU_CATALOG (by name); missing → CPU_DEFAULT.
+  ACCURACY: { PLAYER: 1.0, CPU_DEFAULT: 0.75, CPU: {} },
   // At 0% a shot scatters this much (1 standard deviation), shrinking to nothing at 100%
   // (for CPU robots: at 75%, where their own skill-based aim error takes over).
   SPREAD_AT_ZERO: { YAW_DEG: 7, PITCH_DEG: 5, SPEED_PCT: 6 },
@@ -494,3 +495,8 @@ export function scatterShot(v, miss) {
   return v.multiplyScalar(1 + gaussRand() * (S.SPEED_PCT / 100) * miss);
 }
 
+/** Accuracy (0…1) of a CPU robot type from CPU_CATALOG (its 🎯 slider). */
+export function cpuAccuracy(kind) {
+  const v = CONFIG.ACCURACY.CPU[kind];
+  return Math.max(0, Math.min(1, typeof v === 'number' ? v : CONFIG.ACCURACY.CPU_DEFAULT));
+}

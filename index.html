@@ -117,6 +117,8 @@
       .acc-row { display: grid; grid-template-columns: 104px 1fr 38px; gap: 8px; align-items: center; font-size: 12px; margin-top: 4px; pointer-events: auto; }
       .acc-row input { width: 100%; accent-color: #f5c518; }
       .acc-row b { text-align: right; font-variant-numeric: tabular-nums; }
+      .acc-row span i { font-style: normal; font-size: 10px; margin-left: 4px; }
+      .acc-row.off span { color: var(--dim); }
 
       /* ---------- LINEUP panel (L) ---------- */
       #lineupBtn { width: 100%; margin-top: 6px; background: #5b3fd0; }
@@ -205,8 +207,7 @@
       <button id="modeBtn">Mode: FULL MATCH</button>
       <button id="lineupBtn">👥 LINEUP · alliance & robots (L)</button>
       <h2 style="margin-top:10px">🎯 SHOT ACCURACY</h2>
-      <div class="acc-row"><span>Sparky Jr (you)</span><input id="accPlayer" type="range" min="0" max="100" step="5"><b id="accPlayerVal"></b></div>
-      <div class="acc-row"><span>CPU robots</span><input id="accCpu" type="range" min="0" max="100" step="5"><b id="accCpuVal"></b></div>
+      <div id="accRows"></div><!-- one slider for you + one per CPU robot (built in main.js) -->
       <h2 style="margin-top:10px">🧑‍⚖️ CPU REFEREE</h2>
       <button id="refToggle">CPU referee: ON — calling fouls & cards</button>
       <div id="refLast" class="ref-last">Watching the match… no calls yet.</div>

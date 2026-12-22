@@ -8,7 +8,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { CONFIG, DriverInput, mecanumDrive, smoothFactor, scatterShot } from './controls.js';
+import { CONFIG, DriverInput, mecanumDrive, smoothFactor, scatterShot, cpuAccuracy } from './controls.js';
 import { BioBuzzGame, FIELD, HIVE, otherAlliance } from './gameRules.js';
 import { CpuSquad } from './cpuBots.js';
 import { ROLES, ROLE_LABEL, loadLineupPrefs, saveLineupPrefs, randomLineup, toRoster, describeLineup } from './lineup.js';
@@ -18,6 +18,7 @@ import { collideWithField, separateBodies } from './bodies.js';
 const lineupPrefs = loadLineupPrefs();
 let lineup = lineupPrefs.shuffle ? randomLineup() : lineupPrefs.lineup;
 let ALLIANCE = lineup.alliance;
+let accUi = null; // 🎯 accuracy sliders (set up further down)
 const allianceHex = (al) => (al === 'RED' ? 0xd8232a : 0x1f5fd8);
 const allianceMats = []; // your robot's alliance-colored parts (recolored when you switch sides)
 function allianceMat(roughness) {
@@ -962,6 +963,7 @@ showAlliance();
 /** Put a new lineup on the field: your alliance + 3 CPU robots. Resets the match. */
 function applyLineup(next, why = 'Lineup changed') {
   lineup = next;
+  accUi?.refresh();
   lineupPrefs.lineup = next;
   saveLineupPrefs(lineupPrefs);
   const switched = ALLIANCE !== next.alliance;
@@ -1008,22 +1010,71 @@ function toggleLineupPanel(show = lu.panel.hidden) {
 fillLineupForm();
 $('lineupBtn').addEventListener('click', () => toggleLineupPanel(true));
 
-// 🎯 Shot accuracy sliders (remembered between launches)
-(() => {
-  const KEY = 'ftcsim.accuracy.v1';
-  try { Object.assign(CONFIG.ACCURACY, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* ignore */ }
-  for (const [id, k] of [['accPlayer', 'PLAYER'], ['accCpu', 'CPU']]) {
-    const el = $(id), out = $(id + 'Val');
-    const show = () => { out.textContent = `${el.value}%`; };
-    el.value = Math.round(CONFIG.ACCURACY[k] * 100);
+// 🎯 Shot accuracy sliders: you + each CPU robot (remembered between launches)
+accUi = (() => {
+  const KEY = 'ftcsim.accuracy.v2';
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
+    if (saved) {
+      if (typeof saved.PLAYER === 'number') CONFIG.ACCURACY.PLAYER = saved.PLAYER;
+      Object.assign(CONFIG.ACCURACY.CPU, saved.CPU || {});
+    } else { // from the single-CPU-slider version: one value for every robot
+      const old = JSON.parse(localStorage.getItem('ftcsim.accuracy.v1') || 'null');
+      if (old) {
+        if (typeof old.PLAYER === 'number') CONFIG.ACCURACY.PLAYER = old.PLAYER;
+        if (typeof old.CPU === 'number') for (const n of Object.keys(CONFIG.CPU_CATALOG)) CONFIG.ACCURACY.CPU[n] = old.CPU;
+      }
+    }
+  } catch { /* ignore */ }
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ PLAYER: CONFIG.ACCURACY.PLAYER, CPU: CONFIG.ACCURACY.CPU })); } catch { /* ignore */ } };
+  const rows = [{ key: null, label: 'Sparky Jr (you)' }, ...Object.keys(CONFIG.CPU_CATALOG).map((n) => ({ key: n, label: n }))];
+  const box = $('accRows');
+  const els = new Map();
+  for (const r of rows) {
+    const row = document.createElement('div');
+    row.className = 'acc-row';
+    row.innerHTML = '<span></span><input type="range" min="0" max="100" step="5"><b></b>';
+    const [label, input, out] = row.children;
+    label.textContent = r.label;
+    const get = () => (r.key ? cpuAccuracy(r.key) : CONFIG.ACCURACY.PLAYER);
+    input.value = Math.round(get() * 100);
+    const show = () => { out.textContent = `${input.value}%`; };
     show();
-    el.addEventListener('input', () => {
-      CONFIG.ACCURACY[k] = el.value / 100;
+    input.addEventListener('input', () => {
+      if (r.key) CONFIG.ACCURACY.CPU[r.key] = input.value / 100; else CONFIG.ACCURACY.PLAYER = input.value / 100;
       show();
-      try { localStorage.setItem(KEY, JSON.stringify(CONFIG.ACCURACY)); } catch { /* ignore */ }
+      save();
     });
-    el.addEventListener('change', () => el.blur()); // let go → the keyboard drives the robot again
+    input.addEventListener('change', () => input.blur()); // let go → the keyboard drives the robot again
+    box.appendChild(row);
+    els.set(r.key, { row, label, r });
   }
+  /** Mark which CPU robots are on the field right now (alliance dot) and dim the rest. */
+  function refresh() {
+    const onField = new Map();
+    for (const [i, spec] of [lineup.partner, ...lineup.opponents].entries()) {
+      const al = i === 0 ? ALLIANCE : otherAlliance(ALLIANCE);
+      onField.set(spec.robot, [...(onField.get(spec.robot) || []), al]);
+    }
+    for (const [key, { row, label, r }] of els) {
+      if (!key) continue;
+      const als = onField.get(key) || [];
+      row.classList.toggle('off', !als.length);
+      label.innerHTML = '';
+      label.append(r.label);
+      if (als.length) {
+        const dots = document.createElement('i');
+        dots.textContent = als.map((a) => (a === 'RED' ? '🔴' : '🔵')).join('');
+        label.append(dots);
+      } else {
+        const t = document.createElement('i');
+        t.textContent = '(not playing)';
+        label.append(t);
+      }
+    }
+  }
+  refresh();
+  return { refresh };
 })();
 $('luClose').addEventListener('click', () => toggleLineupPanel(false));
 $('luApply').addEventListener('click', () => { applyLineup(readLineupForm()); toggleLineupPanel(false); });

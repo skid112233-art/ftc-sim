@@ -56,7 +56,7 @@ standard gamepad support.
 Press **A** (or **Enter**) to start a match: 0:30 AUTO, a short transition, then 2:00 TELEOP.
 Every robot starts the match preloaded with 4 POLLEN (the max) (`PRELOAD_POLLEN` in `src/controls.js`, 0 to turn off).
 Your robot, Sparky Jr, is a turret bot: its shooter spins on the turntable and auto-aims at your HIVE opening wherever you drive, so you only set the angle and power. Nudge it with the D-pad (`CONFIG.TURRET` in `src/controls.js`).
-The **🎯 Shot accuracy** sliders (bottom-right) set how often shots go where they're aimed: one for you (100% = never misses) and one for all CPU robots (75% = their normal skill, 0% = wild). Your settings are remembered.
+The **🎯 Shot accuracy** sliders (bottom-right) set how often shots go where they're aimed: one for you (100% = never misses) and one for each CPU robot (75% = its normal skill, 0% = wild). A 🔴/🔵 dot shows which robots are playing and on which alliance. Your settings are remembered.
 The HIVE is open underneath between its two short ends, so you can drive straight under it to the other side (CPU robots still go around).
 The left panel lists every button. The basics:
 

@@ -24,7 +24,7 @@
 //  the LINEUP (lineup.js, chosen in the sim's LINEUP panel).
 // =============================================================================
 import * as THREE from 'three';
-import { CONFIG, smoothFactor, scatterShot } from './controls.js';
+import { CONFIG, smoothFactor, scatterShot, cpuAccuracy } from './controls.js';
 import { FIELD, otherAlliance } from './gameRules.js';
 import { collideWithField } from './bodies.js';
 
@@ -142,10 +142,11 @@ export class CpuRobot {
    * @param {number} o.slot      start position index on its alliance wall (0 or 1)
    * @param {number} o.skill     0..1 — driving speed & shooting accuracy
    */
-  constructor({ scene, game, name, alliance, slot, skill = 0.8, rotationY = 0, scale = 1, role = 'offense' }) {
+  constructor({ scene, game, name, kind, alliance, slot, skill = 0.8, rotationY = 0, scale = 1, role = 'offense' }) {
     this.game = game;
     this.role = role;
     this.name = name;
+    this.kind = kind || name; // CPU_CATALOG entry (its own 🎯 accuracy slider)
     this.alliance = alliance;
     this.slot = slot;
     this.skill = clamp(skill, 0, 1);
@@ -807,7 +808,7 @@ export class CpuRobot {
     if (!this._aimNoise || this._aimNoise.up !== aim.up) {
       // skill sets the robot's normal miss size; the CPU accuracy slider scales it
       // (75% = normal, 100% = dead-on, 0% = 4× worse)
-      const err = (0.015 + 0.06 * (1 - this.skill)) * 4 * (1 - clamp(CONFIG.ACCURACY.CPU, 0, 1));
+      const err = (0.015 + 0.06 * (1 - this.skill)) * 4 * (1 - cpuAccuracy(this.kind));
       this._aimNoise = { up: aim.up, x: gauss() * err * 2.5, y: gauss() * err, d: gauss() * err };
     }
     const n = this._aimNoise;
@@ -822,7 +823,7 @@ export class CpuRobot {
     // release point: top of the shooter, just ahead of center
     const p0 = new THREE.Vector3(this.x, 0.42, this.z).addScaledVector(this.fwd, 0.12);
     // 🎯 CPU accuracy below 75%: real shot scatter on top of the aim error
-    const v = scatterShot(ballistic(p0, aim.x, aim.y, aim.z, aim.y + 0.4), (0.75 - CONFIG.ACCURACY.CPU) / 0.75);
+    const v = scatterShot(ballistic(p0, aim.x, aim.y, aim.z, aim.y + 0.4), (0.75 - cpuAccuracy(this.kind)) / 0.75);
     this.game.launchHeld(this.robot, p0, v.add(this.robot.vel));
     this.fireTimer = 0.3;
     this._aimNoise = null; // re-roll for the next shot
